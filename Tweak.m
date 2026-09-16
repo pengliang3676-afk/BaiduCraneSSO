@@ -10,6 +10,7 @@
 #import <dispatch/dispatch.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
+#import <Security/Security.h>
 
 static NSString * const kShareGroup = @"B83JBVZ6M5.com.baidu.shareLoginAccount";
 static NSString * const kShareSuffix = @"com.baidu.shareLoginAccount";
@@ -191,137 +192,6 @@ static void BDAddImage(const struct mach_header *mh, intptr_t slide) {
     }
 }
 
-static BOOL BDIsPassScheme(NSString *scheme) {
-    if (scheme.length == 0) {
-        return NO;
-    }
-    NSString *s = scheme.lowercaseString;
-    return [s isEqualToString:@"baiduboxapp"]
-        || [s isEqualToString:@"baiduboxlite"]
-        || [s isEqualToString:@"baiduboxappv5"]
-        || [s hasPrefix:@"bdnetdisk"]
-        || [s isEqualToString:@"baiduyun"]
-        || [s isEqualToString:@"baidunetdisk"]
-        || [s isEqualToString:@"baiduyunmbox"]
-        || [s isEqualToString:@"baidunetdiskshareinvite"];
-}
-
-static BOOL (*orig_canOpenURL)(id self, SEL sel, NSURL *url);
-
-static BOOL hook_canOpenURL(id self, SEL sel, NSURL *url) {
-    NSString *scheme = url.scheme;
-    if (BDIsPassScheme(scheme)) {
-        BDLogMsg([NSString stringWithFormat:@"canOpenURL force %@", scheme]);
-        return YES;
-    }
-    if (orig_canOpenURL) {
-        return orig_canOpenURL(self, sel, url);
-    }
-    return NO;
-}
-
-static void BDHookCanOpenURL(void) {
-    Class cls = objc_getClass("UIApplication");
-    if (!cls) {
-        BDLogMsg(@"UIApplication missing");
-        return;
-    }
-    Method m = class_getInstanceMethod(cls, @selector(canOpenURL:));
-    if (!m) {
-        BDLogMsg(@"canOpenURL missing");
-        return;
-    }
-    orig_canOpenURL = (void *)method_setImplementation(m, (IMP)hook_canOpenURL);
-    BDLogMsg(@"hooked canOpenURL");
-}
-
-static BOOL (*orig_appInstalled)(id self, SEL sel, NSString *bid);
-
-static BOOL hook_appInstalled(id self, SEL sel, NSString *bid) {
-    if ([bid containsString:@"BaiduMobile"] || [bid containsString:@"BaiduMobileInfo"]) {
-        BDLogMsg([NSString stringWithFormat:@"isInstalled force %@", bid]);
-        return YES;
-    }
-    if (orig_appInstalled) {
-        return orig_appInstalled(self, sel, bid);
-    }
-    return NO;
-}
-
-static void BDHookInstalled(void) {
-    Class cls = objc_getClass("LSApplicationWorkspace");
-    if (!cls) {
-        return;
-    }
-    Method m = class_getInstanceMethod(cls, sel_registerName("applicationIsInstalled:"));
-    if (!m) {
-        return;
-    }
-    orig_appInstalled = (void *)method_setImplementation(m, (IMP)hook_appInstalled);
-    BDLogMsg(@"hooked applicationIsInstalled");
-}
-
-static id BDCall0(id obj, const char *name) {
-    if (!obj) {
-        return nil;
-    }
-    SEL sel = sel_registerName(name);
-    if (![obj respondsToSelector:sel]) {
-        return nil;
-    }
-    BDLogMsg([NSString stringWithFormat:@"call %@ %s", obj, name]);
-    return ((id (*)(id, SEL))objc_msgSend)(obj, sel);
-}
-
-static void BDCall1(id obj, const char *name, id arg) {
-    if (!obj || !arg) {
-        return;
-    }
-    SEL sel = sel_registerName(name);
-    if (![obj respondsToSelector:sel]) {
-        return;
-    }
-    BDLogMsg([NSString stringWithFormat:@"call1 %@ %s", obj, name]);
-    ((void (*)(id, SEL, id))objc_msgSend)(obj, sel, arg);
-}
-
-static id BDSingleton(const char *clsName) {
-    Class cls = objc_getClass(clsName);
-    if (!cls) {
-        BDLogMsg([NSString stringWithFormat:@"no class %s", clsName]);
-        return nil;
-    }
-    const char *names[] = {
-        "sharedManager", "sharedInstance", "sharedService", "sharedEngine",
-        "defaultManager", "defaultEngine", "manager", "newManager", NULL
-    };
-    for (int i = 0; names[i]; i++) {
-        SEL sel = sel_registerName(names[i]);
-        if ([cls respondsToSelector:sel]) {
-            id obj = ((id (*)(id, SEL))objc_msgSend)(cls, sel);
-            BDLogMsg([NSString stringWithFormat:@"singleton %s via %s", clsName, names[i]]);
-            return obj;
-        }
-    }
-    return nil;
-}
-
-static id BDRootVC(void) {
-    Class uiapp = objc_getClass("UIApplication");
-    if (!uiapp) {
-        return nil;
-    }
-    id app = ((id (*)(id, SEL))objc_msgSend)(uiapp, sel_registerName("sharedApplication"));
-    id window = BDCall0(app, "keyWindow");
-    if (!window) {
-        NSArray *windows = BDCall0(app, "windows");
-        if ([windows isKindOfClass:[NSArray class]] && windows.count > 0) {
-            window = windows.firstObject;
-        }
-    }
-    return BDCall0(window, "rootViewController");
-}
-
 static void BDFileLog(NSString *msg) {
     NSString *path = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/baiducranesso.log"];
     NSString *line = [NSString stringWithFormat:@"%@\n", msg];
@@ -335,107 +205,207 @@ static void BDFileLog(NSString *msg) {
     [handle closeFile];
 }
 
-static id BDAllocInit(const char *name) {
-    Class cls = objc_getClass(name);
-    if (!cls) {
-        BDLogMsg([NSString stringWithFormat:@"no class %s", name]);
+static void BDDiag(NSString *msg) {
+    BDLogMsg(msg);
+    BDFileLog(msg);
+}
+
+static NSString *BDMetaValue(CFTypeRef val) {
+    if (!val) {
         return nil;
     }
-    id obj = ((id (*)(id, SEL))objc_msgSend)(cls, sel_registerName("alloc"));
-    obj = ((id (*)(id, SEL))objc_msgSend)(obj, sel_registerName("init"));
-    BDLogMsg([NSString stringWithFormat:@"alloc %s -> %@", name, obj]);
-    BDFileLog([NSString stringWithFormat:@"alloc %s -> %@", name, obj]);
-    return obj;
-}
-
-static void BDPresent(id from, id vc) {
-    if (!from || !vc) {
-        BDLogMsg(@"present missing from/vc");
-        return;
+    CFTypeID tid = CFGetTypeID(val);
+    if (tid == CFStringGetTypeID()) {
+        return (__bridge NSString *)val;
     }
-    SEL sel = sel_registerName("presentViewController:animated:completion:");
-    id top = from;
-    for (int i = 0; i < 8; i++) {
-        id presented = BDCall0(top, "presentedViewController");
-        if (!presented) {
-            break;
+    if (tid == CFNumberGetTypeID()) {
+        return [(__bridge NSNumber *)val stringValue];
+    }
+    if (tid == CFDataGetTypeID()) {
+        CFIndex n = CFDataGetLength((CFDataRef)val);
+        const UInt8 *p = CFDataGetBytePtr((CFDataRef)val);
+        BOOL printable = n > 0 && n <= 64;
+        for (CFIndex i = 0; printable && i < n; i++) {
+            if (p[i] < 32 || p[i] > 126) {
+                printable = NO;
+            }
         }
-        top = presented;
+        if (printable) {
+            return [[NSString alloc] initWithBytes:p length:(NSUInteger)n encoding:NSUTF8StringEncoding];
+        }
+        return [NSString stringWithFormat:@"data:%ld", (long)n];
     }
-    if (![top respondsToSelector:sel]) {
-        BDLogMsg(@"top cannot present");
-        return;
+    if (tid == CFBooleanGetTypeID()) {
+        return CFBooleanGetValue((CFBooleanRef)val) ? @"true" : @"false";
     }
-    BDLogMsg([NSString stringWithFormat:@"present %@ on %@", vc, top]);
-    BDFileLog([NSString stringWithFormat:@"present %@ on %@", vc, top]);
-    ((void (*)(id, SEL, id, BOOL, id))objc_msgSend)(top, sel, vc, YES, nil);
+    return NSStringFromClass([(__bridge id)val class]);
 }
 
-static void BDDumpClass(const char *clsName) {
-    Class cls = objc_getClass(clsName);
-    if (!cls) {
-        BDFileLog([NSString stringWithFormat:@"missing %s", clsName]);
-        return;
+static NSString *BDQueryMeta(CFDictionaryRef query) {
+    if (!query || CFGetTypeID(query) != CFDictionaryGetTypeID()) {
+        return @"<bad>";
     }
-    unsigned int count = 0;
-    Method *methods = class_copyMethodList(cls, &count);
-    for (unsigned int i = 0; i < count && i < 80; i++) {
-        NSString *line = [NSString stringWithFormat:@"%s %@", clsName, NSStringFromSelector(method_getName(methods[i]))];
-        BDLogMsg(line);
-        BDFileLog(line);
+    NSMutableArray *parts = [NSMutableArray array];
+    const void *keys[] = {
+        kSecClass, kSecAttrService, kSecAttrAccount, kSecAttrAccessGroup,
+        kSecAttrLabel, kSecAttrGeneric, kSecAttrSynchronizable
+    };
+    const char *names[] = { "class", "svc", "acc", "grp", "label", "gen", "sync" };
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+        NSString *meta = BDMetaValue(CFDictionaryGetValue(query, keys[i]));
+        if (meta.length > 0) {
+            [parts addObject:[NSString stringWithFormat:@"%s=%@", names[i], meta]];
+        }
     }
-    free(methods);
+    return parts.count ? [parts componentsJoinedByString:@" "] : @"<empty>";
 }
 
-static void BDTrySSO(void) {
-    BDFileLog(@"try sso 1.9.0");
-    const char *dump[] = {
-        "PASSFastLoginViewController", "PASSLoginViewController",
-        "PASSThirdLoginViewController", "BDCLoginViewController",
-        "PPNLoginKit.PPNLoginViewController", "PPNLoginKit.PPNOtherLoginViewController",
-        "SAPIMainManager", "SAPILoginShareService", "SAPILoginPlugin",
+static NSUInteger BDResultCount(CFTypeRef result) {
+    if (!result) {
+        return 0;
+    }
+    if (CFGetTypeID(result) == CFArrayGetTypeID()) {
+        return (NSUInteger)CFArrayGetCount((CFArrayRef)result);
+    }
+    return 1;
+}
+
+static OSStatus (*orig_SecItemCopyMatching)(CFDictionaryRef, CFTypeRef *);
+static OSStatus (*orig_SecItemAdd)(CFDictionaryRef, CFTypeRef *);
+static OSStatus (*orig_SecItemUpdate)(CFDictionaryRef, CFDictionaryRef);
+static OSStatus (*orig_SecItemDelete)(CFDictionaryRef);
+
+static OSStatus hook_SecItemCopyMatching(CFDictionaryRef query, CFTypeRef *result) {
+    OSStatus st = orig_SecItemCopyMatching ? orig_SecItemCopyMatching(query, result) : errSecNotAvailable;
+    BDDiag([NSString stringWithFormat:@"kc copy %@ st=%d n=%lu", BDQueryMeta(query), (int)st, (unsigned long)BDResultCount(result ? *result : NULL)]);
+    return st;
+}
+
+static OSStatus hook_SecItemAdd(CFDictionaryRef attrs, CFTypeRef *result) {
+    OSStatus st = orig_SecItemAdd ? orig_SecItemAdd(attrs, result) : errSecNotAvailable;
+    BDDiag([NSString stringWithFormat:@"kc add %@ st=%d", BDQueryMeta(attrs), (int)st]);
+    return st;
+}
+
+static OSStatus hook_SecItemUpdate(CFDictionaryRef query, CFDictionaryRef attrs) {
+    OSStatus st = orig_SecItemUpdate ? orig_SecItemUpdate(query, attrs) : errSecNotAvailable;
+    BDDiag([NSString stringWithFormat:@"kc update %@ st=%d", BDQueryMeta(query), (int)st]);
+    return st;
+}
+
+static OSStatus hook_SecItemDelete(CFDictionaryRef query) {
+    OSStatus st = orig_SecItemDelete ? orig_SecItemDelete(query) : errSecNotAvailable;
+    BDDiag([NSString stringWithFormat:@"kc delete %@ st=%d", BDQueryMeta(query), (int)st]);
+    return st;
+}
+
+static void BDHookC(const char *name, void *replace, void **orig) {
+    if (*orig) {
+        return;
+    }
+    void *sym = dlsym(RTLD_DEFAULT, name);
+    if (!sym) {
+        BDDiag([NSString stringWithFormat:@"missing %s", name]);
+        return;
+    }
+    BDMSHookFunction(sym, replace, orig);
+    BDDiag([NSString stringWithFormat:@"hooked %s", name]);
+}
+
+static void BDHookSecItem(void) {
+    if (!BDMSHookFunction) {
+        BDMSHookFunction = dlsym(RTLD_DEFAULT, "MSHookFunction");
+    }
+    if (!BDMSHookFunction) {
+        BDDiag(@"MSHookFunction missing in app");
+        return;
+    }
+    BDHookC("SecItemCopyMatching", (void *)hook_SecItemCopyMatching, (void **)&orig_SecItemCopyMatching);
+    BDHookC("SecItemAdd", (void *)hook_SecItemAdd, (void **)&orig_SecItemAdd);
+    BDHookC("SecItemUpdate", (void *)hook_SecItemUpdate, (void **)&orig_SecItemUpdate);
+    BDHookC("SecItemDelete", (void *)hook_SecItemDelete, (void **)&orig_SecItemDelete);
+}
+
+static BOOL BDLooksLogin(NSString *s) {
+    NSString *l = s.lowercaseString;
+    return [l containsString:@"login"]
+        || [l containsString:@"sapi"]
+        || [l containsString:@"bduss"]
+        || [l containsString:@"token"]
+        || [l containsString:@"uid"]
+        || [l containsString:@"user"]
+        || [l containsString:@"pass"]
+        || [l containsString:@"session"]
+        || [l containsString:@"account"]
+        || [l containsString:@"cookie"]
+        || [l containsString:@"auth"]
+        || [l containsString:@"share"]
+        || [l containsString:@"pan"];
+}
+
+static void BDListDir(NSString *path, int depth) {
+    NSArray *items = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:path error:nil];
+    for (NSString *name in items) {
+        BOOL isDir = NO;
+        NSString *full = [path stringByAppendingPathComponent:name];
+        [[NSFileManager defaultManager] fileExistsAtPath:full isDirectory:&isDir];
+        BDDiag([NSString stringWithFormat:@"fs %@%@", full, isDir ? @"/" : @""]);
+        if (isDir && depth < 1) {
+            BDListDir(full, depth + 1);
+        }
+    }
+}
+
+static void BDDumpSandbox(void) {
+    NSString *home = NSHomeDirectory();
+    BDDiag([NSString stringWithFormat:@"home=%@", home]);
+    NSArray *roots = @[
+        [home stringByAppendingPathComponent:@"Documents"],
+        [home stringByAppendingPathComponent:@"Library/Preferences"],
+        [home stringByAppendingPathComponent:@"Library/Cookies"],
+        [home stringByAppendingPathComponent:@"Library/Application Support"]
+    ];
+    for (NSString *root in roots) {
+        BDListDir(root, 0);
+    }
+    NSDictionary *defaults = [[NSUserDefaults standardUserDefaults] dictionaryRepresentation];
+    for (NSString *key in defaults) {
+        if (!BDLooksLogin(key)) {
+            continue;
+        }
+        id value = defaults[key];
+        NSUInteger len = 0;
+        if ([value isKindOfClass:[NSString class]]) {
+            len = [value length];
+        } else if ([value isKindOfClass:[NSData class]]) {
+            len = [value length];
+        } else if ([value isKindOfClass:[NSArray class]] || [value isKindOfClass:[NSDictionary class]]) {
+            len = [value count];
+        }
+        BDDiag([NSString stringWithFormat:@"ud %@ class=%@ len=%lu", key, NSStringFromClass([value class]), (unsigned long)len]);
+    }
+    const char *classes[] = {
+        "SAPIMainManager", "SAPILoginShareService", "SAPILoginModel",
+        "BDPanLoginManager", "BDPanAccountManager", "BDPanUser",
+        "PPNLoginKit.PPNLoginViewController", "PASSFastLoginViewController",
         NULL
     };
-    for (int i = 0; dump[i]; i++) {
-        BDDumpClass(dump[i]);
-    }
-
-    id root = BDRootVC();
-    BDLogMsg([NSString stringWithFormat:@"root=%@", root]);
-    BDFileLog([NSString stringWithFormat:@"root=%@", root]);
-    const char *vcs[] = {
-        "PASSFastLoginViewController",
-        "PASSLoginViewController",
-        "PPNLoginKit.PPNOtherLoginViewController",
-        "BDCLoginViewController",
-        NULL
-    };
-    for (int i = 0; vcs[i]; i++) {
-        id vc = BDAllocInit(vcs[i]);
-        if (vc) {
-            BDPresent(root, vc);
-            break;
-        }
+    for (int i = 0; classes[i]; i++) {
+        BDDiag([NSString stringWithFormat:@"class %s %@", classes[i], objc_getClass(classes[i]) ? @"yes" : @"no"]);
     }
 }
 
-static void BDHookNetdiskSSO(void) {
-    BDHookInstalled();
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        BDLogMsg(@"try netdisk sso timer");
-        @try {
-            BDTrySSO();
-        } @catch (NSException *ex) {
-            BDLogMsg([NSString stringWithFormat:@"sso exception %@", ex.reason]);
-        }
+static void BDHookNetdiskDiag(void) {
+    BDHookSecItem();
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        BDDumpSandbox();
     });
 }
 
 static void BDHookApp(const char *exe) {
-    BDLogMsg([NSString stringWithFormat:@"app init 1.9.0 exe=%s", exe]);
-    BDHookCanOpenURL();
+    BDDiag([NSString stringWithFormat:@"app init 2.0.0 exe=%s", exe]);
     if (strstr(exe, "netdisk")) {
-        BDHookNetdiskSSO();
+        BDHookNetdiskDiag();
     }
 }
 
@@ -452,7 +422,7 @@ static void BDHook(void) {
             BDLogMsg(@"MSHookFunction missing");
             return;
         }
-        BDLogMsg(@"init 1.9.0 securityd");
+        BDLogMsg(@"init 2.0.0 securityd");
         _dyld_register_func_for_add_image(BDAddImage);
         return;
     }
