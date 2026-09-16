@@ -1,7 +1,7 @@
 Package: com.codex.baiducranesso
 Name: BaiduCraneSSO
-Version: 1.1.0
-Architecture: iphoneos-arm64e
+Version: 1.2.0
+Architecture: iphoneos-arm64
 Description: Keep Baidu shareLoginAccount keychain group unisolated under Crane.
 Maintainer: BDS
 Author: BDS

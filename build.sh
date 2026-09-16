@@ -2,9 +2,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="1.1.0"
+VERSION="1.2.0"
 DYLIB_NAME="AAABaiduCraneSSO"
-DEB_NAME="BaiduCraneSSO_${VERSION}_RootHide.deb"
+DEB_NAME="BaiduCraneSSO_${VERSION}_rootless.deb"
 
 SDK=$(xcrun --sdk iphoneos --show-sdk-path)
 COMMON=(-isysroot "$SDK" -miphoneos-version-min=15.0 -fobjc-arc -fblocks -Werror=return-type -Werror=implicit-function-declaration -O2)
@@ -14,12 +14,12 @@ mkdir -p build dist
 
 echo "==> Compiling arm64..."
 xcrun --sdk iphoneos clang -arch arm64 "${COMMON[@]}" "${FRAMEWORKS[@]}" \
-  -dynamiclib -install_name /Library/MobileSubstrate/DynamicLibraries/${DYLIB_NAME}.dylib \
+  -dynamiclib -install_name /var/jb/Library/MobileSubstrate/DynamicLibraries/${DYLIB_NAME}.dylib \
   Tweak.m -o "build/${DYLIB_NAME}_arm64.dylib"
 
 echo "==> Compiling arm64e..."
 xcrun --sdk iphoneos clang -arch arm64e "${COMMON[@]}" "${FRAMEWORKS[@]}" \
-  -dynamiclib -install_name /Library/MobileSubstrate/DynamicLibraries/${DYLIB_NAME}.dylib \
+  -dynamiclib -install_name /var/jb/Library/MobileSubstrate/DynamicLibraries/${DYLIB_NAME}.dylib \
   Tweak.m -o "build/${DYLIB_NAME}_arm64e.dylib"
 
 echo "==> Lipo..."
@@ -29,18 +29,18 @@ lipo -create "build/${DYLIB_NAME}_arm64.dylib" "build/${DYLIB_NAME}_arm64e.dylib
 echo "==> Signing..."
 codesign --force --sign - --timestamp=none "dist/${DYLIB_NAME}.dylib"
 
-echo "==> Packaging deb..."
+echo "==> Packaging rootless deb..."
 PKG="build/package"
 rm -rf "$PKG"
 mkdir -p "$PKG/DEBIAN"
-mkdir -p "$PKG/Library/MobileSubstrate/DynamicLibraries"
-mkdir -p "$PKG/usr/lib/TweakInject"
+mkdir -p "$PKG/var/jb/Library/MobileSubstrate/DynamicLibraries"
+mkdir -p "$PKG/var/jb/usr/lib/TweakInject"
 
 cp control "$PKG/DEBIAN/control"
-cp "dist/${DYLIB_NAME}.dylib" "$PKG/Library/MobileSubstrate/DynamicLibraries/"
-cp "ZZBaiduCraneSSO.plist" "$PKG/Library/MobileSubstrate/DynamicLibraries/${DYLIB_NAME}.plist"
-cp "dist/${DYLIB_NAME}.dylib" "$PKG/usr/lib/TweakInject/"
-cp "ZZBaiduCraneSSO.plist" "$PKG/usr/lib/TweakInject/${DYLIB_NAME}.plist"
+cp "dist/${DYLIB_NAME}.dylib" "$PKG/var/jb/Library/MobileSubstrate/DynamicLibraries/"
+cp "ZZBaiduCraneSSO.plist" "$PKG/var/jb/Library/MobileSubstrate/DynamicLibraries/${DYLIB_NAME}.plist"
+cp "dist/${DYLIB_NAME}.dylib" "$PKG/var/jb/usr/lib/TweakInject/"
+cp "ZZBaiduCraneSSO.plist" "$PKG/var/jb/usr/lib/TweakInject/${DYLIB_NAME}.plist"
 
 mkdir -p build/deb
 printf '2.0\n' > build/deb/debian-binary
