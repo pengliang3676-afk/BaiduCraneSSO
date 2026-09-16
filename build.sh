@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="1.2.0"
+VERSION="1.3.0"
 DYLIB_NAME="AAABaiduCraneSSO"
 DEB_NAME="BaiduCraneSSO_${VERSION}_rootless.deb"
 
@@ -34,13 +34,10 @@ PKG="build/package"
 rm -rf "$PKG"
 mkdir -p "$PKG/DEBIAN"
 mkdir -p "$PKG/var/jb/Library/MobileSubstrate/DynamicLibraries"
-mkdir -p "$PKG/var/jb/usr/lib/TweakInject"
 
 cp control "$PKG/DEBIAN/control"
 cp "dist/${DYLIB_NAME}.dylib" "$PKG/var/jb/Library/MobileSubstrate/DynamicLibraries/"
 cp "ZZBaiduCraneSSO.plist" "$PKG/var/jb/Library/MobileSubstrate/DynamicLibraries/${DYLIB_NAME}.plist"
-cp "dist/${DYLIB_NAME}.dylib" "$PKG/var/jb/usr/lib/TweakInject/"
-cp "ZZBaiduCraneSSO.plist" "$PKG/var/jb/usr/lib/TweakInject/${DYLIB_NAME}.plist"
 
 mkdir -p build/deb
 printf '2.0\n' > build/deb/debian-binary
