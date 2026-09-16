@@ -13,6 +13,16 @@ log() {
   done
 }
 
+is_real_dylib() {
+  f="$1"
+  [ -f "$f" ] || return 1
+  [ -L "$f" ] && return 1
+  sz=`wc -c < "$f" 2>/dev/null | tr -d ' '`
+  [ -n "$sz" ] || return 1
+  [ "$sz" -gt 10000 ] 2>/dev/null || return 1
+  return 0
+}
+
 copy_to() {
   dest="$1"
   [ -n "$SRC" ] || return 0
@@ -21,7 +31,8 @@ copy_to() {
   [ -d "$dest" ] || return 0
   cp -f "$SRC/$NAME.dylib" "$dest/$NAME.dylib" 2>/dev/null || true
   cp -f "$SRC/$NAME.plist" "$dest/$NAME.plist" 2>/dev/null || true
-  if [ -f "$dest/$NAME.dylib" ]; then
+  chmod 755 "$dest/$NAME.dylib" 2>/dev/null || true
+  if is_real_dylib "$dest/$NAME.dylib"; then
     log "copied to $dest"
   else
     log "copy failed $dest"
@@ -29,43 +40,65 @@ copy_to() {
 }
 
 for d in \
+  /var/mobile/Library/pkgmirror/Library/MobileSubstrate/DynamicLibraries \
+  /var/mobile/Library/pkgmirror/usr/lib/TweakInject \
+  /var/jb/var/mobile/Library/pkgmirror/Library/MobileSubstrate/DynamicLibraries \
   /Library/MobileSubstrate/DynamicLibraries \
   /var/jb/Library/MobileSubstrate/DynamicLibraries \
   /usr/lib/TweakInject \
   /var/jb/usr/lib/TweakInject \
+  /var/containers/Bundle/Application/.jbroot-*/usr/lib/TweakInject \
   /var/containers/Bundle/Application/.jbroot-*/Library/MobileSubstrate/DynamicLibraries \
-  /var/containers/Bundle/Application/.jbroot-*/usr/lib/TweakInject
+  /var/containers/Bundle/Application/.jbroot-*/var/mobile/Library/pkgmirror/Library/MobileSubstrate/DynamicLibraries
 do
-  if [ -f "$d/$NAME.dylib" ]; then
+  if is_real_dylib "$d/$NAME.dylib"; then
     SRC="$d"
     break
   fi
 done
 
-log "src=$SRC pwd=$(pwd)"
+if [ -z "$SRC" ]; then
+  for f in `dpkg -L com.codex.baiducranesso 2>/dev/null`; do
+    case "$f" in
+      */AAABaiduCraneSSO.dylib)
+        if is_real_dylib "$f"; then
+          SRC=`dirname "$f"`
+          break
+        fi
+        ;;
+    esac
+  done
+fi
+
+log "src=$SRC"
+
+if command -v jbroot >/dev/null 2>&1; then
+  copy_to "`jbroot /usr/lib/TweakInject`"
+  copy_to "`jbroot /Library/MobileSubstrate/DynamicLibraries`"
+fi
 
 for crane in \
   /usr/lib/TweakInject/CraneSupport.dylib \
   /var/jb/usr/lib/TweakInject/CraneSupport.dylib \
   /Library/MobileSubstrate/DynamicLibraries/CraneSupport.dylib \
   /var/jb/Library/MobileSubstrate/DynamicLibraries/CraneSupport.dylib \
-  /var/containers/Bundle/Application/.jbroot-*/usr/lib/TweakInject/CraneSupport.dylib \
-  /var/containers/Bundle/Application/.jbroot-*/Library/MobileSubstrate/DynamicLibraries/CraneSupport.dylib
+  /var/containers/Bundle/Application/.jbroot-*/usr/lib/TweakInject/CraneSupport.dylib
 do
   if [ -f "$crane" ]; then
     log "found $crane"
-    copy_to "$(dirname "$crane")"
+    copy_to "`dirname "$crane"`"
   fi
 done
 
 copy_to /usr/lib/TweakInject
 copy_to /var/jb/usr/lib/TweakInject
 
-for jbroot in /var/containers/Bundle/Application/.jbroot-*; do
-  [ -d "$jbroot" ] || continue
-  log "jbroot=$jbroot"
-  copy_to "$jbroot/usr/lib/TweakInject"
-  copy_to "$jbroot/Library/MobileSubstrate/DynamicLibraries"
+for jbrootdir in /var/containers/Bundle/Application/.jbroot-*; do
+  [ -d "$jbrootdir" ] || continue
+  log "jbroot=$jbrootdir"
+  copy_to "$jbrootdir/usr/lib/TweakInject"
 done
 
+killall securityd 2>/dev/null || true
+log "done"
 exit 0
