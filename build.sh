@@ -2,8 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="1.0.0"
-DYLIB_NAME="ZZBaiduCraneSSO"
+VERSION="1.1.0"
+DYLIB_NAME="AAABaiduCraneSSO"
 DEB_NAME="BaiduCraneSSO_${VERSION}_RootHide.deb"
 
 SDK=$(xcrun --sdk iphoneos --show-sdk-path)
@@ -34,10 +34,13 @@ PKG="build/package"
 rm -rf "$PKG"
 mkdir -p "$PKG/DEBIAN"
 mkdir -p "$PKG/Library/MobileSubstrate/DynamicLibraries"
+mkdir -p "$PKG/usr/lib/TweakInject"
 
 cp control "$PKG/DEBIAN/control"
 cp "dist/${DYLIB_NAME}.dylib" "$PKG/Library/MobileSubstrate/DynamicLibraries/"
-cp "${DYLIB_NAME}.plist" "$PKG/Library/MobileSubstrate/DynamicLibraries/"
+cp "ZZBaiduCraneSSO.plist" "$PKG/Library/MobileSubstrate/DynamicLibraries/${DYLIB_NAME}.plist"
+cp "dist/${DYLIB_NAME}.dylib" "$PKG/usr/lib/TweakInject/"
+cp "ZZBaiduCraneSSO.plist" "$PKG/usr/lib/TweakInject/${DYLIB_NAME}.plist"
 
 mkdir -p build/deb
 printf '2.0\n' > build/deb/debian-binary

@@ -18,8 +18,8 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: BaiduCraneSSO-1.0.0-RootHide
+          name: BaiduCraneSSO-1.1.0-RootHide
           path: |
-            dist/ZZBaiduCraneSSO.dylib
-            dist/BaiduCraneSSO_1.0.0_RootHide.deb
+            dist/AAABaiduCraneSSO.dylib
+            dist/BaiduCraneSSO_1.1.0_RootHide.deb
             dist/SHA256SUMS.txt
