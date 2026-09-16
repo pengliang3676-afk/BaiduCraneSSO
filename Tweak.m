@@ -322,76 +322,107 @@ static id BDRootVC(void) {
     return BDCall0(window, "rootViewController");
 }
 
+static void BDFileLog(NSString *msg) {
+    NSString *path = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/baiducranesso.log"];
+    NSString *line = [NSString stringWithFormat:@"%@\n", msg];
+    NSFileHandle *handle = [NSFileHandle fileHandleForWritingAtPath:path];
+    if (!handle) {
+        [line writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        return;
+    }
+    [handle seekToEndOfFile];
+    [handle writeData:[line dataUsingEncoding:NSUTF8StringEncoding]];
+    [handle closeFile];
+}
+
+static id BDAllocInit(const char *name) {
+    Class cls = objc_getClass(name);
+    if (!cls) {
+        BDLogMsg([NSString stringWithFormat:@"no class %s", name]);
+        return nil;
+    }
+    id obj = ((id (*)(id, SEL))objc_msgSend)(cls, sel_registerName("alloc"));
+    obj = ((id (*)(id, SEL))objc_msgSend)(obj, sel_registerName("init"));
+    BDLogMsg([NSString stringWithFormat:@"alloc %s -> %@", name, obj]);
+    BDFileLog([NSString stringWithFormat:@"alloc %s -> %@", name, obj]);
+    return obj;
+}
+
+static void BDPresent(id from, id vc) {
+    if (!from || !vc) {
+        BDLogMsg(@"present missing from/vc");
+        return;
+    }
+    SEL sel = sel_registerName("presentViewController:animated:completion:");
+    id top = from;
+    for (int i = 0; i < 8; i++) {
+        id presented = BDCall0(top, "presentedViewController");
+        if (!presented) {
+            break;
+        }
+        top = presented;
+    }
+    if (![top respondsToSelector:sel]) {
+        BDLogMsg(@"top cannot present");
+        return;
+    }
+    BDLogMsg([NSString stringWithFormat:@"present %@ on %@", vc, top]);
+    BDFileLog([NSString stringWithFormat:@"present %@ on %@", vc, top]);
+    ((void (*)(id, SEL, id, BOOL, id))objc_msgSend)(top, sel, vc, YES, nil);
+}
+
 static void BDDumpClass(const char *clsName) {
     Class cls = objc_getClass(clsName);
     if (!cls) {
+        BDFileLog([NSString stringWithFormat:@"missing %s", clsName]);
         return;
     }
     unsigned int count = 0;
     Method *methods = class_copyMethodList(cls, &count);
     for (unsigned int i = 0; i < count && i < 80; i++) {
-        BDLogMsg([NSString stringWithFormat:@"%s %@", clsName, NSStringFromSelector(method_getName(methods[i]))]);
-    }
-    free(methods);
-    count = 0;
-    methods = class_copyMethodList(object_getClass(cls), &count);
-    for (unsigned int i = 0; i < count && i < 40; i++) {
-        BDLogMsg([NSString stringWithFormat:@"+%s %@", clsName, NSStringFromSelector(method_getName(methods[i]))]);
+        NSString *line = [NSString stringWithFormat:@"%s %@", clsName, NSStringFromSelector(method_getName(methods[i]))];
+        BDLogMsg(line);
+        BDFileLog(line);
     }
     free(methods);
 }
 
 static void BDTrySSO(void) {
-    BDDumpClass("SAPIMainManager");
-    BDDumpClass("SAPILoginShareService");
-    BDDumpClass("SAPILoginManager");
-    BDDumpClass("SAPILoginService");
-    BDDumpClass("BDPanLoginManager");
-    BDDumpClass("BDPanNewLoginManager");
-    BDDumpClass("HSPassportEngine");
+    BDFileLog(@"try sso 1.9.0");
+    const char *dump[] = {
+        "PASSFastLoginViewController", "PASSLoginViewController",
+        "PASSThirdLoginViewController", "BDCLoginViewController",
+        "PPNLoginKit.PPNLoginViewController", "PPNLoginKit.PPNOtherLoginViewController",
+        "SAPIMainManager", "SAPILoginShareService", "SAPILoginPlugin",
+        NULL
+    };
+    for (int i = 0; dump[i]; i++) {
+        BDDumpClass(dump[i]);
+    }
 
-    const char *classes[] = {
-        "SAPIMainManager", "SAPILoginShareService", "SAPILoginManager",
-        "SAPILoginService", "BDPanLoginManager", "BDPanNewLoginManager",
-        "HSPassportEngine", "BDPanGlobalShowLoginManager", NULL
-    };
-    const char *zeroArg[] = {
-        "loginWithSSO", "ssoLogin", "startSSOLogin", "shareLogin",
-        "tryShareLogin", "checkShareLogin", "syncShareLogin",
-        "loginFromOtherApp", "openSSOLogin", "showSSOLogin",
-        "loginWithBaiduApp", "silentLogin", "autoLogin", "quickLogin",
-        "showQuickLogin", "startShareLogin", "supportSSOLogin",
-        "trySSOLogin", "ssoLoginFromShare", "loginWithShareAccount",
-        "shareAccountLogin", "passSSOLogin", NULL
-    };
     id root = BDRootVC();
-    for (int c = 0; classes[c]; c++) {
-        id obj = BDSingleton(classes[c]);
-        if (!obj) {
-            continue;
+    BDLogMsg([NSString stringWithFormat:@"root=%@", root]);
+    BDFileLog([NSString stringWithFormat:@"root=%@", root]);
+    const char *vcs[] = {
+        "PASSFastLoginViewController",
+        "PASSLoginViewController",
+        "PPNLoginKit.PPNOtherLoginViewController",
+        "BDCLoginViewController",
+        NULL
+    };
+    for (int i = 0; vcs[i]; i++) {
+        id vc = BDAllocInit(vcs[i]);
+        if (vc) {
+            BDPresent(root, vc);
+            break;
         }
-        id model = BDCall0(obj, "currentLoginModel");
-        if (!model) {
-            model = BDCall0(obj, "loginModel");
-        }
-        if (model) {
-            BDLogMsg(@"sapi already has login model, skip sso");
-            return;
-        }
-        for (int s = 0; zeroArg[s]; s++) {
-            BDCall0(obj, zeroArg[s]);
-        }
-        BDCall1(obj, "loginWithSSOOnViewController:", root);
-        BDCall1(obj, "webLoginOnViewController:", root);
-        BDCall1(obj, "showLoginOnViewController:", root);
-        BDCall1(obj, "ssoLoginOnViewController:", root);
     }
 }
 
 static void BDHookNetdiskSSO(void) {
     BDHookInstalled();
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        BDLogMsg(@"try netdisk sso");
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        BDLogMsg(@"try netdisk sso timer");
         @try {
             BDTrySSO();
         } @catch (NSException *ex) {
@@ -401,7 +432,7 @@ static void BDHookNetdiskSSO(void) {
 }
 
 static void BDHookApp(const char *exe) {
-    BDLogMsg([NSString stringWithFormat:@"app init 1.8.0 exe=%s", exe]);
+    BDLogMsg([NSString stringWithFormat:@"app init 1.9.0 exe=%s", exe]);
     BDHookCanOpenURL();
     if (strstr(exe, "netdisk")) {
         BDHookNetdiskSSO();
@@ -421,7 +452,7 @@ static void BDHook(void) {
             BDLogMsg(@"MSHookFunction missing");
             return;
         }
-        BDLogMsg(@"init 1.8.0 securityd");
+        BDLogMsg(@"init 1.9.0 securityd");
         _dyld_register_func_for_add_image(BDAddImage);
         return;
     }
