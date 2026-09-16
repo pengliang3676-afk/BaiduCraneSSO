@@ -235,27 +235,176 @@ static void BDHookCanOpenURL(void) {
     BDLogMsg(@"hooked canOpenURL");
 }
 
-static void BDLogInterestingClasses(const char *image) {
-    unsigned int count = 0;
-    const char **names = objc_copyClassNamesForImage(image, &count);
-    if (!names) {
+static BOOL (*orig_appInstalled)(id self, SEL sel, NSString *bid);
+
+static BOOL hook_appInstalled(id self, SEL sel, NSString *bid) {
+    if ([bid containsString:@"BaiduMobile"] || [bid containsString:@"BaiduMobileInfo"]) {
+        BDLogMsg([NSString stringWithFormat:@"isInstalled force %@", bid]);
+        return YES;
+    }
+    if (orig_appInstalled) {
+        return orig_appInstalled(self, sel, bid);
+    }
+    return NO;
+}
+
+static void BDHookInstalled(void) {
+    Class cls = objc_getClass("LSApplicationWorkspace");
+    if (!cls) {
         return;
     }
-    for (unsigned int i = 0; i < count; i++) {
-        const char *name = names[i];
-        if (strcasestr(name, "Login") || strcasestr(name, "SAPI") || strcasestr(name, "Passport")
-            || strcasestr(name, "SSO") || strcasestr(name, "BoxApp") || strcasestr(name, "PassAuto")) {
-            BDLogMsg([NSString stringWithFormat:@"class %s", name]);
+    Method m = class_getInstanceMethod(cls, sel_registerName("applicationIsInstalled:"));
+    if (!m) {
+        return;
+    }
+    orig_appInstalled = (void *)method_setImplementation(m, (IMP)hook_appInstalled);
+    BDLogMsg(@"hooked applicationIsInstalled");
+}
+
+static id BDCall0(id obj, const char *name) {
+    if (!obj) {
+        return nil;
+    }
+    SEL sel = sel_registerName(name);
+    if (![obj respondsToSelector:sel]) {
+        return nil;
+    }
+    BDLogMsg([NSString stringWithFormat:@"call %@ %s", obj, name]);
+    return ((id (*)(id, SEL))objc_msgSend)(obj, sel);
+}
+
+static void BDCall1(id obj, const char *name, id arg) {
+    if (!obj || !arg) {
+        return;
+    }
+    SEL sel = sel_registerName(name);
+    if (![obj respondsToSelector:sel]) {
+        return;
+    }
+    BDLogMsg([NSString stringWithFormat:@"call1 %@ %s", obj, name]);
+    ((void (*)(id, SEL, id))objc_msgSend)(obj, sel, arg);
+}
+
+static id BDSingleton(const char *clsName) {
+    Class cls = objc_getClass(clsName);
+    if (!cls) {
+        BDLogMsg([NSString stringWithFormat:@"no class %s", clsName]);
+        return nil;
+    }
+    const char *names[] = {
+        "sharedManager", "sharedInstance", "sharedService", "sharedEngine",
+        "defaultManager", "defaultEngine", "manager", "newManager", NULL
+    };
+    for (int i = 0; names[i]; i++) {
+        SEL sel = sel_registerName(names[i]);
+        if ([cls respondsToSelector:sel]) {
+            id obj = ((id (*)(id, SEL))objc_msgSend)(cls, sel);
+            BDLogMsg([NSString stringWithFormat:@"singleton %s via %s", clsName, names[i]]);
+            return obj;
         }
     }
-    free(names);
+    return nil;
+}
+
+static id BDRootVC(void) {
+    Class uiapp = objc_getClass("UIApplication");
+    if (!uiapp) {
+        return nil;
+    }
+    id app = ((id (*)(id, SEL))objc_msgSend)(uiapp, sel_registerName("sharedApplication"));
+    id window = BDCall0(app, "keyWindow");
+    if (!window) {
+        NSArray *windows = BDCall0(app, "windows");
+        if ([windows isKindOfClass:[NSArray class]] && windows.count > 0) {
+            window = windows.firstObject;
+        }
+    }
+    return BDCall0(window, "rootViewController");
+}
+
+static void BDDumpClass(const char *clsName) {
+    Class cls = objc_getClass(clsName);
+    if (!cls) {
+        return;
+    }
+    unsigned int count = 0;
+    Method *methods = class_copyMethodList(cls, &count);
+    for (unsigned int i = 0; i < count && i < 80; i++) {
+        BDLogMsg([NSString stringWithFormat:@"%s %@", clsName, NSStringFromSelector(method_getName(methods[i]))]);
+    }
+    free(methods);
+    count = 0;
+    methods = class_copyMethodList(object_getClass(cls), &count);
+    for (unsigned int i = 0; i < count && i < 40; i++) {
+        BDLogMsg([NSString stringWithFormat:@"+%s %@", clsName, NSStringFromSelector(method_getName(methods[i]))]);
+    }
+    free(methods);
+}
+
+static void BDTrySSO(void) {
+    BDDumpClass("SAPIMainManager");
+    BDDumpClass("SAPILoginShareService");
+    BDDumpClass("SAPILoginManager");
+    BDDumpClass("SAPILoginService");
+    BDDumpClass("BDPanLoginManager");
+    BDDumpClass("BDPanNewLoginManager");
+    BDDumpClass("HSPassportEngine");
+
+    const char *classes[] = {
+        "SAPIMainManager", "SAPILoginShareService", "SAPILoginManager",
+        "SAPILoginService", "BDPanLoginManager", "BDPanNewLoginManager",
+        "HSPassportEngine", "BDPanGlobalShowLoginManager", NULL
+    };
+    const char *zeroArg[] = {
+        "loginWithSSO", "ssoLogin", "startSSOLogin", "shareLogin",
+        "tryShareLogin", "checkShareLogin", "syncShareLogin",
+        "loginFromOtherApp", "openSSOLogin", "showSSOLogin",
+        "loginWithBaiduApp", "silentLogin", "autoLogin", "quickLogin",
+        "showQuickLogin", "startShareLogin", "supportSSOLogin",
+        "trySSOLogin", "ssoLoginFromShare", "loginWithShareAccount",
+        "shareAccountLogin", "passSSOLogin", NULL
+    };
+    id root = BDRootVC();
+    for (int c = 0; classes[c]; c++) {
+        id obj = BDSingleton(classes[c]);
+        if (!obj) {
+            continue;
+        }
+        id model = BDCall0(obj, "currentLoginModel");
+        if (!model) {
+            model = BDCall0(obj, "loginModel");
+        }
+        if (model) {
+            BDLogMsg(@"sapi already has login model, skip sso");
+            return;
+        }
+        for (int s = 0; zeroArg[s]; s++) {
+            BDCall0(obj, zeroArg[s]);
+        }
+        BDCall1(obj, "loginWithSSOOnViewController:", root);
+        BDCall1(obj, "webLoginOnViewController:", root);
+        BDCall1(obj, "showLoginOnViewController:", root);
+        BDCall1(obj, "ssoLoginOnViewController:", root);
+    }
+}
+
+static void BDHookNetdiskSSO(void) {
+    BDHookInstalled();
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        BDLogMsg(@"try netdisk sso");
+        @try {
+            BDTrySSO();
+        } @catch (NSException *ex) {
+            BDLogMsg([NSString stringWithFormat:@"sso exception %@", ex.reason]);
+        }
+    });
 }
 
 static void BDHookApp(const char *exe) {
-    BDLogMsg([NSString stringWithFormat:@"app init 1.7.0 exe=%s", exe]);
+    BDLogMsg([NSString stringWithFormat:@"app init 1.8.0 exe=%s", exe]);
     BDHookCanOpenURL();
     if (strstr(exe, "netdisk")) {
-        BDLogInterestingClasses(exe);
+        BDHookNetdiskSSO();
     }
 }
 
@@ -272,7 +421,7 @@ static void BDHook(void) {
             BDLogMsg(@"MSHookFunction missing");
             return;
         }
-        BDLogMsg(@"init 1.7.0 securityd");
+        BDLogMsg(@"init 1.8.0 securityd");
         _dyld_register_func_for_add_image(BDAddImage);
         return;
     }

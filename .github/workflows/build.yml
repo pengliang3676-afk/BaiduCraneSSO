@@ -18,8 +18,8 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: BaiduCraneSSO-1.7.0-rootless
+          name: BaiduCraneSSO-1.8.0-rootless
           path: |
             dist/AAABaiduCraneSSO.dylib
-            dist/BaiduCraneSSO_1.7.0_rootless.deb
+            dist/BaiduCraneSSO_1.8.0_rootless.deb
             dist/SHA256SUMS.txt
