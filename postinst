@@ -100,5 +100,7 @@ for jbrootdir in /var/containers/Bundle/Application/.jbroot-*; do
 done
 
 killall securityd 2>/dev/null || true
+killall netdisk_iPhone 2>/dev/null || true
+killall BaiduBoxApp 2>/dev/null || true
 log "done"
 exit 0

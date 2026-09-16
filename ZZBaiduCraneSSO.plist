@@ -8,6 +8,11 @@
 		<array>
 			<string>securityd</string>
 		</array>
+		<key>Bundles</key>
+		<array>
+			<string>com.baidu.netdisk</string>
+			<string>com.baidu.BaiduMobile</string>
+		</array>
 	</dict>
 </dict>
 </plist>

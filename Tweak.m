@@ -8,6 +8,8 @@
 #import <string.h>
 #import <stdio.h>
 #import <dispatch/dispatch.h>
+#import <objc/runtime.h>
+#import <objc/message.h>
 
 static NSString * const kShareGroup = @"B83JBVZ6M5.com.baidu.shareLoginAccount";
 static NSString * const kShareSuffix = @"com.baidu.shareLoginAccount";
@@ -189,15 +191,92 @@ static void BDAddImage(const struct mach_header *mh, intptr_t slide) {
     }
 }
 
-static void BDHook(void) {
-    BDLog = os_log_create("com.codex.baiducranesso", "hook");
-    BDMSHookFunction = dlsym(RTLD_DEFAULT, "MSHookFunction");
-    if (!BDMSHookFunction) {
-        BDLogMsg(@"MSHookFunction missing");
+static BOOL BDIsPassScheme(NSString *scheme) {
+    if (scheme.length == 0) {
+        return NO;
+    }
+    NSString *s = scheme.lowercaseString;
+    return [s isEqualToString:@"baiduboxapp"]
+        || [s isEqualToString:@"baiduboxlite"]
+        || [s isEqualToString:@"baiduboxappv5"]
+        || [s hasPrefix:@"bdnetdisk"]
+        || [s isEqualToString:@"baiduyun"]
+        || [s isEqualToString:@"baidunetdisk"]
+        || [s isEqualToString:@"baiduyunmbox"]
+        || [s isEqualToString:@"baidunetdiskshareinvite"];
+}
+
+static BOOL (*orig_canOpenURL)(id self, SEL sel, NSURL *url);
+
+static BOOL hook_canOpenURL(id self, SEL sel, NSURL *url) {
+    NSString *scheme = url.scheme;
+    if (BDIsPassScheme(scheme)) {
+        BDLogMsg([NSString stringWithFormat:@"canOpenURL force %@", scheme]);
+        return YES;
+    }
+    if (orig_canOpenURL) {
+        return orig_canOpenURL(self, sel, url);
+    }
+    return NO;
+}
+
+static void BDHookCanOpenURL(void) {
+    Class cls = objc_getClass("UIApplication");
+    if (!cls) {
+        BDLogMsg(@"UIApplication missing");
         return;
     }
-    BDLogMsg(@"init 1.5.0");
-    _dyld_register_func_for_add_image(BDAddImage);
+    Method m = class_getInstanceMethod(cls, @selector(canOpenURL:));
+    if (!m) {
+        BDLogMsg(@"canOpenURL missing");
+        return;
+    }
+    orig_canOpenURL = (void *)method_setImplementation(m, (IMP)hook_canOpenURL);
+    BDLogMsg(@"hooked canOpenURL");
+}
+
+static void BDLogInterestingClasses(const char *image) {
+    unsigned int count = 0;
+    const char **names = objc_copyClassNamesForImage(image, &count);
+    if (!names) {
+        return;
+    }
+    for (unsigned int i = 0; i < count; i++) {
+        const char *name = names[i];
+        if (strcasestr(name, "Login") || strcasestr(name, "SAPI") || strcasestr(name, "Passport")
+            || strcasestr(name, "SSO") || strcasestr(name, "BoxApp") || strcasestr(name, "PassAuto")) {
+            BDLogMsg([NSString stringWithFormat:@"class %s", name]);
+        }
+    }
+    free(names);
+}
+
+static void BDHookApp(const char *exe) {
+    BDLogMsg([NSString stringWithFormat:@"app init 1.7.0 exe=%s", exe]);
+    BDHookCanOpenURL();
+    if (strstr(exe, "netdisk")) {
+        BDLogInterestingClasses(exe);
+    }
+}
+
+static void BDHook(void) {
+    BDLog = os_log_create("com.codex.baiducranesso", "hook");
+    char exe[1024];
+    uint32_t size = sizeof(exe);
+    if (_NSGetExecutablePath(exe, &size) != 0) {
+        exe[0] = '\0';
+    }
+    if (strstr(exe, "securityd")) {
+        BDMSHookFunction = dlsym(RTLD_DEFAULT, "MSHookFunction");
+        if (!BDMSHookFunction) {
+            BDLogMsg(@"MSHookFunction missing");
+            return;
+        }
+        BDLogMsg(@"init 1.7.0 securityd");
+        _dyld_register_func_for_add_image(BDAddImage);
+        return;
+    }
+    BDHookApp(exe);
 }
 
 __attribute__((constructor))
