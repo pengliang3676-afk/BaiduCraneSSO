@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="1.3.0"
+VERSION="1.4.0"
 DYLIB_NAME="AAABaiduCraneSSO"
 DEB_NAME="BaiduCraneSSO_${VERSION}_rootless.deb"
 
@@ -36,6 +36,9 @@ mkdir -p "$PKG/DEBIAN"
 mkdir -p "$PKG/var/jb/Library/MobileSubstrate/DynamicLibraries"
 
 cp control "$PKG/DEBIAN/control"
+cp postinst "$PKG/DEBIAN/postinst"
+cp postrm "$PKG/DEBIAN/postrm"
+chmod 755 "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/postrm"
 cp "dist/${DYLIB_NAME}.dylib" "$PKG/var/jb/Library/MobileSubstrate/DynamicLibraries/"
 cp "ZZBaiduCraneSSO.plist" "$PKG/var/jb/Library/MobileSubstrate/DynamicLibraries/${DYLIB_NAME}.plist"
 

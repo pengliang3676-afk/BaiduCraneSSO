@@ -1,0 +1,24 @@
+#!/bin/sh
+set -e
+NAME="AAABaiduCraneSSO"
+SRC=""
+for d in \
+  /Library/MobileSubstrate/DynamicLibraries \
+  /var/jb/Library/MobileSubstrate/DynamicLibraries
+do
+  if [ -f "$d/$NAME.dylib" ]; then
+    SRC="$d"
+    break
+  fi
+done
+if [ -z "$SRC" ]; then
+  exit 0
+fi
+for dest in /usr/lib/TweakInject /var/jb/usr/lib/TweakInject; do
+  mkdir -p "$dest" 2>/dev/null || true
+  if [ -d "$dest" ]; then
+    cp -f "$SRC/$NAME.dylib" "$dest/$NAME.dylib" 2>/dev/null || true
+    cp -f "$SRC/$NAME.plist" "$dest/$NAME.plist" 2>/dev/null || true
+  fi
+done
+exit 0

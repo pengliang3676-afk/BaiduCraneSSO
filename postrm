@@ -1,0 +1,11 @@
+#!/bin/sh
+NAME="AAABaiduCraneSSO"
+for dest in \
+  /usr/lib/TweakInject \
+  /var/jb/usr/lib/TweakInject \
+  /Library/MobileSubstrate/DynamicLibraries \
+  /var/jb/Library/MobileSubstrate/DynamicLibraries
+do
+  rm -f "$dest/$NAME.dylib" "$dest/$NAME.plist" 2>/dev/null || true
+done
+exit 0
