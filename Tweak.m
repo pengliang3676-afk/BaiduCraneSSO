@@ -1,6 +1,5 @@
 #import <Foundation/Foundation.h>
 #import <CoreFoundation/CoreFoundation.h>
-#import <Security/Security.h>
 #import <os/log.h>
 #import <dlfcn.h>
 #import <mach-o/dyld.h>
@@ -8,6 +7,7 @@
 #import <mach-o/nlist.h>
 #import <string.h>
 #import <stdio.h>
+#import <dispatch/dispatch.h>
 
 static NSString * const kShareGroup = @"B83JBVZ6M5.com.baidu.shareLoginAccount";
 static NSString * const kShareSuffix = @"com.baidu.shareLoginAccount";
@@ -19,34 +19,32 @@ static void BDLogMsg(NSString *msg) {
     }
     os_log(BDLog, "%{public}@", msg);
     NSLog(@"[BaiduCraneSSO] %@", msg);
-    FILE *fp = fopen("/var/jb/tmp/baiducranesso.log", "a");
-    if (fp) {
-        NSString *line = [NSString stringWithFormat:@"%@\n", msg];
-        fputs(line.UTF8String, fp);
-        fclose(fp);
+    const char *paths[] = {
+        "/var/jb/tmp/baiducranesso.log",
+        "/tmp/baiducranesso.log",
+        "/var/tmp/baiducranesso.log",
+        NULL
+    };
+    for (int i = 0; paths[i]; i++) {
+        FILE *fp = fopen(paths[i], "a");
+        if (fp) {
+            NSString *line = [NSString stringWithFormat:@"%@\n", msg];
+            fputs(line.UTF8String, fp);
+            fclose(fp);
+            break;
+        }
     }
 }
 
-static BOOL BDIsShareGroup(id group) {
-    if (![group isKindOfClass:[NSString class]]) {
+static BOOL BDIsShareGroup(CFTypeRef group) {
+    if (!group || CFGetTypeID(group) != CFStringGetTypeID()) {
         return NO;
     }
-    NSString *value = (NSString *)group;
+    NSString *value = (__bridge NSString *)group;
     return [value containsString:kShareSuffix];
 }
 
 static void *(*BDMSHookFunction)(void *symbol, void *replace, void **result);
-
-static const struct mach_header_64 *BDHeaderForName(const char *needle) {
-    uint32_t count = _dyld_image_count();
-    for (uint32_t i = 0; i < count; i++) {
-        const char *name = _dyld_get_image_name(i);
-        if (name && strstr(name, needle)) {
-            return (const struct mach_header_64 *)_dyld_get_image_header(i);
-        }
-    }
-    return NULL;
-}
 
 static void *BDFindMachOSymbol(const struct mach_header_64 *mh, const char *wanted) {
     if (!mh || mh->magic != MH_MAGIC_64) {
@@ -109,6 +107,7 @@ static void *BDFindMachOSymbol(const struct mach_header_64 *mh, const char *want
 }
 
 static CFTypeRef (*orig_getSecurityAccessGroupsToIgnore)(void);
+static CFTypeRef gIgnoreList = NULL;
 
 static void BDAppendGroup(CFMutableArrayRef array, CFStringRef group) {
     CFIndex count = CFArrayGetCount(array);
@@ -118,103 +117,47 @@ static void BDAppendGroup(CFMutableArrayRef array, CFStringRef group) {
 }
 
 static CFTypeRef hook_getSecurityAccessGroupsToIgnore(void) {
-    CFTypeRef original = orig_getSecurityAccessGroupsToIgnore ? orig_getSecurityAccessGroupsToIgnore() : NULL;
-    CFStringRef g1 = (__bridge CFStringRef)kShareGroup;
-    CFStringRef g2 = (__bridge CFStringRef)kShareSuffix;
-    if (!original) {
-        CFStringRef values[2] = { g1, g2 };
-        return CFArrayCreate(kCFAllocatorDefault, (const void **)values, 2, &kCFTypeArrayCallBacks);
-    }
-    if (CFGetTypeID(original) == CFArrayGetTypeID()) {
-        CFMutableArrayRef copy = CFArrayCreateMutableCopy(kCFAllocatorDefault, 0, original);
-        BDAppendGroup(copy, g1);
-        BDAppendGroup(copy, g2);
-        return copy;
-    }
-    if (CFGetTypeID(original) == CFSetGetTypeID()) {
-        CFMutableSetRef copy = CFSetCreateMutableCopy(kCFAllocatorDefault, 0, original);
-        CFSetAddValue(copy, g1);
-        CFSetAddValue(copy, g2);
-        return copy;
-    }
-    return original;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        CFStringRef g1 = (__bridge CFStringRef)kShareGroup;
+        CFStringRef g2 = (__bridge CFStringRef)kShareSuffix;
+        CFTypeRef original = orig_getSecurityAccessGroupsToIgnore ? orig_getSecurityAccessGroupsToIgnore() : NULL;
+        if (original && CFGetTypeID(original) == CFArrayGetTypeID()) {
+            CFMutableArrayRef copy = CFArrayCreateMutableCopy(kCFAllocatorDefault, 0, original);
+            BDAppendGroup(copy, g1);
+            BDAppendGroup(copy, g2);
+            gIgnoreList = copy;
+        } else if (original && CFGetTypeID(original) == CFSetGetTypeID()) {
+            CFMutableSetRef copy = CFSetCreateMutableCopy(kCFAllocatorDefault, 0, original);
+            CFSetAddValue(copy, g1);
+            CFSetAddValue(copy, g2);
+            gIgnoreList = copy;
+        } else {
+            CFStringRef values[2] = { g1, g2 };
+            gIgnoreList = CFArrayCreate(kCFAllocatorDefault, (const void **)values, 2, &kCFTypeArrayCallBacks);
+        }
+        BDLogMsg(@"cached ignore list with shareLoginAccount");
+    });
+    return gIgnoreList;
 }
 
-static id (*orig_createUpdatedAccessGroup)(id group, id container);
+static CFStringRef (*orig_createUpdatedAccessGroup)(CFStringRef group, CFStringRef container);
 
-static id hook_createUpdatedAccessGroup(id group, id container) {
+static CFStringRef hook_createUpdatedAccessGroup(CFStringRef group, CFStringRef container) {
     if (BDIsShareGroup(group)) {
-        BDLogMsg([NSString stringWithFormat:@"passthrough group=%@", group]);
+        BDLogMsg(@"passthrough shareLoginAccount");
+        if (group) {
+            CFRetain(group);
+        }
         return group;
     }
     return orig_createUpdatedAccessGroup(group, container);
 }
 
-static OSStatus (*orig_SecItemCopyMatching)(CFDictionaryRef query, CFTypeRef *result);
-static OSStatus (*orig_SecItemAdd)(CFDictionaryRef attributes, CFTypeRef *result);
-static OSStatus (*orig_SecItemUpdate)(CFDictionaryRef query, CFDictionaryRef attributesToUpdate);
-static OSStatus (*orig_SecItemDelete)(CFDictionaryRef query);
-static OSStatus (*craneOrig_SecItemCopyMatching)(CFDictionaryRef query, CFTypeRef *result);
-static OSStatus (*craneOrig_SecItemAdd)(CFDictionaryRef attributes, CFTypeRef *result);
-static OSStatus (*craneOrig_SecItemUpdate)(CFDictionaryRef query, CFDictionaryRef attributesToUpdate);
-static OSStatus (*craneOrig_SecItemDelete)(CFDictionaryRef query);
-
-static CFDictionaryRef BDCanonicalQuery(CFDictionaryRef query) {
-    if (!query) {
-        return query;
-    }
-    id group = (__bridge id)CFDictionaryGetValue(query, kSecAttrAccessGroup);
-    if (!BDIsShareGroup(group)) {
-        return query;
-    }
-    CFMutableDictionaryRef copy = CFDictionaryCreateMutableCopy(kCFAllocatorDefault, 0, query);
-    CFDictionarySetValue(copy, kSecAttrAccessGroup, (__bridge CFStringRef)kShareGroup);
-    return copy;
-}
-
-static OSStatus hook_SecItemCopyMatching(CFDictionaryRef query, CFTypeRef *result) {
-    CFDictionaryRef canonical = BDCanonicalQuery(query);
-    OSStatus (*fn)(CFDictionaryRef, CFTypeRef *) = craneOrig_SecItemCopyMatching ?: orig_SecItemCopyMatching;
-    OSStatus status = fn(canonical, result);
-    if (canonical != query) {
-        CFRelease(canonical);
-        BDLogMsg([NSString stringWithFormat:@"CopyMatching share group status=%d", (int)status]);
-    }
-    return status;
-}
-
-static OSStatus hook_SecItemAdd(CFDictionaryRef attributes, CFTypeRef *result) {
-    CFDictionaryRef canonical = BDCanonicalQuery(attributes);
-    OSStatus (*fn)(CFDictionaryRef, CFTypeRef *) = craneOrig_SecItemAdd ?: orig_SecItemAdd;
-    OSStatus status = fn(canonical, result);
-    if (canonical != attributes) {
-        CFRelease(canonical);
-        BDLogMsg([NSString stringWithFormat:@"Add share group status=%d", (int)status]);
-    }
-    return status;
-}
-
-static OSStatus hook_SecItemUpdate(CFDictionaryRef query, CFDictionaryRef attributesToUpdate) {
-    CFDictionaryRef canonical = BDCanonicalQuery(query);
-    OSStatus (*fn)(CFDictionaryRef, CFDictionaryRef) = craneOrig_SecItemUpdate ?: orig_SecItemUpdate;
-    OSStatus status = fn(canonical, attributesToUpdate);
-    if (canonical != query) {
-        CFRelease(canonical);
-    }
-    return status;
-}
-
-static OSStatus hook_SecItemDelete(CFDictionaryRef query) {
-    CFDictionaryRef canonical = BDCanonicalQuery(query);
-    OSStatus (*fn)(CFDictionaryRef) = craneOrig_SecItemDelete ?: orig_SecItemDelete;
-    OSStatus status = fn(canonical);
-    if (canonical != query) {
-        CFRelease(canonical);
-    }
-    return status;
-}
-
 static void BDHookSymbol(const struct mach_header_64 *mh, const char *name, void *replace, void **orig) {
+    if (*orig) {
+        return;
+    }
     void *sym = BDFindMachOSymbol(mh, name);
     if (!sym && name[0] != '_') {
         char underscored[128];
@@ -229,41 +172,10 @@ static void BDHookSymbol(const struct mach_header_64 *mh, const char *name, void
     BDLogMsg([NSString stringWithFormat:@"hooked %s", name]);
 }
 
-static void *BDReadPointerSymbol(const struct mach_header_64 *mh, const char *name) {
-    void *sym = BDFindMachOSymbol(mh, name);
-    if (!sym) {
-        char underscored[128];
-        snprintf(underscored, sizeof(underscored), "_%s", name);
-        sym = BDFindMachOSymbol(mh, underscored);
-    }
-    if (!sym) {
-        return NULL;
-    }
-    return *(void **)sym;
-}
-
-static void BDHookCrane(const struct mach_header_64 *mh) {
+static void BDHookCrane(const struct mach_header_64 *mh, const char *imageName) {
+    BDLogMsg([NSString stringWithFormat:@"crane image=%s", imageName]);
     BDHookSymbol(mh, "getSecurityAccessGroupsToIgnore", (void *)hook_getSecurityAccessGroupsToIgnore, (void **)&orig_getSecurityAccessGroupsToIgnore);
     BDHookSymbol(mh, "createUpdatedAccessGroup", (void *)hook_createUpdatedAccessGroup, (void **)&orig_createUpdatedAccessGroup);
-
-    craneOrig_SecItemCopyMatching = BDReadPointerSymbol(mh, "orig__SecItemCopyMatching");
-    craneOrig_SecItemAdd = BDReadPointerSymbol(mh, "orig__SecItemAdd");
-    craneOrig_SecItemUpdate = BDReadPointerSymbol(mh, "orig__SecItemUpdate");
-    craneOrig_SecItemDelete = BDReadPointerSymbol(mh, "orig__SecItemDelete");
-    if (craneOrig_SecItemCopyMatching) {
-        BDLogMsg(@"got Crane orig SecItem pointers");
-    }
-}
-
-static void BDHookSecurityd(void) {
-    const struct mach_header_64 *mh = BDHeaderForName("/usr/libexec/securityd");
-    if (!mh) {
-        mh = (const struct mach_header_64 *)_dyld_get_image_header(0);
-    }
-    BDHookSymbol(mh, "__SecItemCopyMatching", (void *)hook_SecItemCopyMatching, (void **)&orig_SecItemCopyMatching);
-    BDHookSymbol(mh, "__SecItemAdd", (void *)hook_SecItemAdd, (void **)&orig_SecItemAdd);
-    BDHookSymbol(mh, "__SecItemUpdate", (void *)hook_SecItemUpdate, (void **)&orig_SecItemUpdate);
-    BDHookSymbol(mh, "__SecItemDelete", (void *)hook_SecItemDelete, (void **)&orig_SecItemDelete);
 }
 
 static void BDAddImage(const struct mach_header *mh, intptr_t slide) {
@@ -272,9 +184,8 @@ static void BDAddImage(const struct mach_header *mh, intptr_t slide) {
     if (!dladdr(mh, &info) || !info.dli_fname) {
         return;
     }
-    if (strstr(info.dli_fname, "CraneSupport.dylib")) {
-        BDLogMsg([NSString stringWithFormat:@"CraneSupport=%s", info.dli_fname]);
-        BDHookCrane((const struct mach_header_64 *)mh);
+    if (strstr(info.dli_fname, "CraneSupport.dylib") || strstr(info.dli_fname, "libcrane.dylib")) {
+        BDHookCrane((const struct mach_header_64 *)mh, info.dli_fname);
     }
 }
 
@@ -285,9 +196,8 @@ static void BDHook(void) {
         BDLogMsg(@"MSHookFunction missing");
         return;
     }
-    BDLogMsg(@"init");
+    BDLogMsg(@"init 1.5.0");
     _dyld_register_func_for_add_image(BDAddImage);
-    BDHookSecurityd();
 }
 
 __attribute__((constructor))

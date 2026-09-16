@@ -4,8 +4,13 @@ for dest in \
   /usr/lib/TweakInject \
   /var/jb/usr/lib/TweakInject \
   /Library/MobileSubstrate/DynamicLibraries \
-  /var/jb/Library/MobileSubstrate/DynamicLibraries
+  /var/jb/Library/MobileSubstrate/DynamicLibraries \
+  /var/containers/Bundle/Application/.jbroot-*/usr/lib/TweakInject \
+  /var/containers/Bundle/Application/.jbroot-*/Library/MobileSubstrate/DynamicLibraries
 do
   rm -f "$dest/$NAME.dylib" "$dest/$NAME.plist" 2>/dev/null || true
 done
+rm -f /var/mobile/baiducranesso-postinst.log \
+      /var/jb/tmp/baiducranesso-postinst.log \
+      /tmp/baiducranesso-postinst.log 2>/dev/null || true
 exit 0

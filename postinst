@@ -1,24 +1,71 @@
 #!/bin/sh
-set -e
 NAME="AAABaiduCraneSSO"
 SRC=""
+
+log() {
+  echo "$1"
+  for lp in \
+    /var/mobile/baiducranesso-postinst.log \
+    /var/jb/tmp/baiducranesso-postinst.log \
+    /tmp/baiducranesso-postinst.log
+  do
+    echo "$1" >> "$lp" 2>/dev/null || true
+  done
+}
+
+copy_to() {
+  dest="$1"
+  [ -n "$SRC" ] || return 0
+  [ -n "$dest" ] || return 0
+  mkdir -p "$dest" 2>/dev/null || true
+  [ -d "$dest" ] || return 0
+  cp -f "$SRC/$NAME.dylib" "$dest/$NAME.dylib" 2>/dev/null || true
+  cp -f "$SRC/$NAME.plist" "$dest/$NAME.plist" 2>/dev/null || true
+  if [ -f "$dest/$NAME.dylib" ]; then
+    log "copied to $dest"
+  else
+    log "copy failed $dest"
+  fi
+}
+
 for d in \
   /Library/MobileSubstrate/DynamicLibraries \
-  /var/jb/Library/MobileSubstrate/DynamicLibraries
+  /var/jb/Library/MobileSubstrate/DynamicLibraries \
+  /usr/lib/TweakInject \
+  /var/jb/usr/lib/TweakInject \
+  /var/containers/Bundle/Application/.jbroot-*/Library/MobileSubstrate/DynamicLibraries \
+  /var/containers/Bundle/Application/.jbroot-*/usr/lib/TweakInject
 do
   if [ -f "$d/$NAME.dylib" ]; then
     SRC="$d"
     break
   fi
 done
-if [ -z "$SRC" ]; then
-  exit 0
-fi
-for dest in /usr/lib/TweakInject /var/jb/usr/lib/TweakInject; do
-  mkdir -p "$dest" 2>/dev/null || true
-  if [ -d "$dest" ]; then
-    cp -f "$SRC/$NAME.dylib" "$dest/$NAME.dylib" 2>/dev/null || true
-    cp -f "$SRC/$NAME.plist" "$dest/$NAME.plist" 2>/dev/null || true
+
+log "src=$SRC pwd=$(pwd)"
+
+for crane in \
+  /usr/lib/TweakInject/CraneSupport.dylib \
+  /var/jb/usr/lib/TweakInject/CraneSupport.dylib \
+  /Library/MobileSubstrate/DynamicLibraries/CraneSupport.dylib \
+  /var/jb/Library/MobileSubstrate/DynamicLibraries/CraneSupport.dylib \
+  /var/containers/Bundle/Application/.jbroot-*/usr/lib/TweakInject/CraneSupport.dylib \
+  /var/containers/Bundle/Application/.jbroot-*/Library/MobileSubstrate/DynamicLibraries/CraneSupport.dylib
+do
+  if [ -f "$crane" ]; then
+    log "found $crane"
+    copy_to "$(dirname "$crane")"
   fi
 done
+
+copy_to /usr/lib/TweakInject
+copy_to /var/jb/usr/lib/TweakInject
+
+for jbroot in /var/containers/Bundle/Application/.jbroot-*; do
+  [ -d "$jbroot" ] || continue
+  log "jbroot=$jbroot"
+  copy_to "$jbroot/usr/lib/TweakInject"
+  copy_to "$jbroot/Library/MobileSubstrate/DynamicLibraries"
+done
+
 exit 0
