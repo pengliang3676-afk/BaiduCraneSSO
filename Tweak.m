@@ -124,20 +124,23 @@ static CFTypeRef hook_getSecurityAccessGroupsToIgnore(void) {
     dispatch_once(&once, ^{
         CFStringRef g1 = (__bridge CFStringRef)kShareGroup;
         CFStringRef g2 = (__bridge CFStringRef)kShareSuffix;
+        CFStringRef g3 = CFSTR("LKD5676Y5W.com.baidu.shareLoginAccount");
         CFTypeRef original = orig_getSecurityAccessGroupsToIgnore ? orig_getSecurityAccessGroupsToIgnore() : NULL;
         if (original && CFGetTypeID(original) == CFArrayGetTypeID()) {
             CFMutableArrayRef copy = CFArrayCreateMutableCopy(kCFAllocatorDefault, 0, original);
             BDAppendGroup(copy, g1);
             BDAppendGroup(copy, g2);
+            BDAppendGroup(copy, g3);
             gIgnoreList = copy;
         } else if (original && CFGetTypeID(original) == CFSetGetTypeID()) {
             CFMutableSetRef copy = CFSetCreateMutableCopy(kCFAllocatorDefault, 0, original);
             CFSetAddValue(copy, g1);
             CFSetAddValue(copy, g2);
+            CFSetAddValue(copy, g3);
             gIgnoreList = copy;
         } else {
-            CFStringRef values[2] = { g1, g2 };
-            gIgnoreList = CFArrayCreate(kCFAllocatorDefault, (const void **)values, 2, &kCFTypeArrayCallBacks);
+            CFStringRef values[3] = { g1, g2, g3 };
+            gIgnoreList = CFArrayCreate(kCFAllocatorDefault, (const void **)values, 3, &kCFTypeArrayCallBacks);
         }
         BDLogMsg(@"cached ignore list with shareLoginAccount");
     });
@@ -148,13 +151,78 @@ static CFStringRef (*orig_createUpdatedAccessGroup)(CFStringRef group, CFStringR
 
 static CFStringRef hook_createUpdatedAccessGroup(CFStringRef group, CFStringRef container) {
     if (BDIsShareGroup(group)) {
-        BDLogMsg(@"passthrough shareLoginAccount");
-        if (group) {
-            CFRetain(group);
-        }
-        return group;
+        CFStringRef canon = (__bridge CFStringRef)kShareGroup;
+        BDLogMsg(@"canonicalize shareLoginAccount");
+        CFRetain(canon);
+        return canon;
     }
     return orig_createUpdatedAccessGroup(group, container);
+}
+
+static BOOL BDArrayHasShare(CFArrayRef array) {
+    if (!array || CFGetTypeID(array) != CFArrayGetTypeID()) {
+        return NO;
+    }
+    CFIndex count = CFArrayGetCount(array);
+    for (CFIndex i = 0; i < count; i++) {
+        if (BDIsShareGroup(CFArrayGetValueAtIndex(array, i))) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static CFArrayRef BDEnsureCanonGroups(CFArrayRef array) {
+    if (!BDArrayHasShare(array)) {
+        return NULL;
+    }
+    CFStringRef canon = (__bridge CFStringRef)kShareGroup;
+    CFIndex count = CFArrayGetCount(array);
+    if (CFArrayContainsValue(array, CFRangeMake(0, count), canon)) {
+        return NULL;
+    }
+    CFMutableArrayRef copy = CFArrayCreateMutableCopy(kCFAllocatorDefault, 0, array);
+    CFArrayAppendValue(copy, canon);
+    return copy;
+}
+
+static CFTypeRef (*orig_SecTaskCopyValueForEntitlement)(void *task, CFStringRef entitlement, CFErrorRef *error);
+
+static CFTypeRef hook_SecTaskCopyValueForEntitlement(void *task, CFStringRef entitlement, CFErrorRef *error) {
+    CFTypeRef result = orig_SecTaskCopyValueForEntitlement ? orig_SecTaskCopyValueForEntitlement(task, entitlement, error) : NULL;
+    if (!result || !entitlement || CFGetTypeID(result) != CFArrayGetTypeID()) {
+        return result;
+    }
+    if (![(__bridge NSString *)entitlement isEqualToString:@"keychain-access-groups"]) {
+        return result;
+    }
+    CFArrayRef extra = BDEnsureCanonGroups((CFArrayRef)result);
+    if (!extra) {
+        return result;
+    }
+    CFRelease(result);
+    BDLogMsg(@"entitlement added official shareLoginAccount");
+    return extra;
+}
+
+static CFDictionaryRef (*orig_SecTaskCopyValuesForEntitlements)(void *task, CFArrayRef entitlements, CFErrorRef *error);
+
+static CFDictionaryRef hook_SecTaskCopyValuesForEntitlements(void *task, CFArrayRef entitlements, CFErrorRef *error) {
+    CFDictionaryRef result = orig_SecTaskCopyValuesForEntitlements ? orig_SecTaskCopyValuesForEntitlements(task, entitlements, error) : NULL;
+    if (!result || CFGetTypeID(result) != CFDictionaryGetTypeID()) {
+        return result;
+    }
+    CFStringRef key = CFSTR("keychain-access-groups");
+    CFArrayRef extra = BDEnsureCanonGroups(CFDictionaryGetValue(result, key));
+    if (!extra) {
+        return result;
+    }
+    CFMutableDictionaryRef copy = CFDictionaryCreateMutableCopy(kCFAllocatorDefault, 0, result);
+    CFDictionarySetValue(copy, key, extra);
+    CFRelease(extra);
+    CFRelease(result);
+    BDLogMsg(@"entitlements dict added official shareLoginAccount");
+    return copy;
 }
 
 static void BDHookSymbol(const struct mach_header_64 *mh, const char *name, void *replace, void **orig) {
@@ -275,27 +343,82 @@ static OSStatus (*orig_SecItemAdd)(CFDictionaryRef, CFTypeRef *);
 static OSStatus (*orig_SecItemUpdate)(CFDictionaryRef, CFDictionaryRef);
 static OSStatus (*orig_SecItemDelete)(CFDictionaryRef);
 
+static BOOL BDIsShareQuery(CFDictionaryRef query) {
+    if (!query || CFGetTypeID(query) != CFDictionaryGetTypeID()) {
+        return NO;
+    }
+    if (BDIsShareGroup(CFDictionaryGetValue(query, kSecAttrAccessGroup))) {
+        return YES;
+    }
+    NSString *svc = BDMetaValue(CFDictionaryGetValue(query, kSecAttrService));
+    NSString *acc = BDMetaValue(CFDictionaryGetValue(query, kSecAttrAccount));
+    return [svc containsString:@"sapi_share_login"] || [acc containsString:@"sapi_share_login"];
+}
+
+static CFDictionaryRef BDCanonQuery(CFDictionaryRef query) {
+    if (!BDIsShareQuery(query)) {
+        return query;
+    }
+    CFStringRef canon = (__bridge CFStringRef)kShareGroup;
+    CFTypeRef grp = CFDictionaryGetValue(query, kSecAttrAccessGroup);
+    if (grp && CFGetTypeID(grp) == CFStringGetTypeID() && CFEqual(grp, canon)) {
+        return query;
+    }
+    CFMutableDictionaryRef copy = CFDictionaryCreateMutableCopy(kCFAllocatorDefault, 0, query);
+    CFDictionarySetValue(copy, kSecAttrAccessGroup, canon);
+    return copy;
+}
+
+static void BDLogShare(NSString *op, CFDictionaryRef query, OSStatus st, NSUInteger n) {
+    if (!BDIsShareQuery(query) && st == errSecSuccess) {
+        return;
+    }
+    if (!BDIsShareQuery(query) && st != errSecSuccess && st != errSecItemNotFound) {
+        return;
+    }
+    if (!BDIsShareQuery(query)) {
+        return;
+    }
+    BDDiag([NSString stringWithFormat:@"%@ %@ st=%d n=%lu", op, BDQueryMeta(query), (int)st, (unsigned long)n]);
+}
+
 static OSStatus hook_SecItemCopyMatching(CFDictionaryRef query, CFTypeRef *result) {
-    OSStatus st = orig_SecItemCopyMatching ? orig_SecItemCopyMatching(query, result) : errSecNotAvailable;
-    BDDiag([NSString stringWithFormat:@"kc copy %@ st=%d n=%lu", BDQueryMeta(query), (int)st, (unsigned long)BDResultCount(result ? *result : NULL)]);
+    CFDictionaryRef q2 = BDCanonQuery(query);
+    OSStatus st = orig_SecItemCopyMatching ? orig_SecItemCopyMatching(q2, result) : errSecNotAvailable;
+    BDLogShare(@"kc copy", q2, st, BDResultCount(result ? *result : NULL));
+    if (q2 != query) {
+        CFRelease(q2);
+    }
     return st;
 }
 
 static OSStatus hook_SecItemAdd(CFDictionaryRef attrs, CFTypeRef *result) {
-    OSStatus st = orig_SecItemAdd ? orig_SecItemAdd(attrs, result) : errSecNotAvailable;
-    BDDiag([NSString stringWithFormat:@"kc add %@ st=%d", BDQueryMeta(attrs), (int)st]);
+    CFDictionaryRef q2 = BDCanonQuery(attrs);
+    OSStatus st = orig_SecItemAdd ? orig_SecItemAdd(q2, result) : errSecNotAvailable;
+    BDLogShare(@"kc add", q2, st, 0);
+    if (q2 != attrs) {
+        CFRelease(q2);
+    }
     return st;
 }
 
 static OSStatus hook_SecItemUpdate(CFDictionaryRef query, CFDictionaryRef attrs) {
-    OSStatus st = orig_SecItemUpdate ? orig_SecItemUpdate(query, attrs) : errSecNotAvailable;
-    BDDiag([NSString stringWithFormat:@"kc update %@ st=%d", BDQueryMeta(query), (int)st]);
+    CFDictionaryRef q2 = BDCanonQuery(query);
+    OSStatus st = orig_SecItemUpdate ? orig_SecItemUpdate(q2, attrs) : errSecNotAvailable;
+    BDLogShare(@"kc update", q2, st, 0);
+    if (q2 != query) {
+        CFRelease(q2);
+    }
     return st;
 }
 
 static OSStatus hook_SecItemDelete(CFDictionaryRef query) {
-    OSStatus st = orig_SecItemDelete ? orig_SecItemDelete(query) : errSecNotAvailable;
-    BDDiag([NSString stringWithFormat:@"kc delete %@ st=%d", BDQueryMeta(query), (int)st]);
+    CFDictionaryRef q2 = BDCanonQuery(query);
+    OSStatus st = orig_SecItemDelete ? orig_SecItemDelete(q2) : errSecNotAvailable;
+    BDLogShare(@"kc delete", q2, st, 0);
+    if (q2 != query) {
+        CFRelease(q2);
+    }
     return st;
 }
 
@@ -395,15 +518,48 @@ static void BDDumpSandbox(void) {
     }
 }
 
+static void BDTryShareLogin(void) {
+    Class cls = objc_getClass("SAPILoginShareService");
+    if (!cls) {
+        cls = objc_getClass("SAPIMainManager");
+    }
+    if (!cls) {
+        BDDiag(@"no SAPI share class");
+        return;
+    }
+    id obj = nil;
+    const char *names[] = { "sharedInstance", "sharedService", "sharedManager", "defaultManager", NULL };
+    for (int i = 0; names[i]; i++) {
+        SEL sel = sel_registerName(names[i]);
+        if ([cls respondsToSelector:sel]) {
+            obj = ((id (*)(id, SEL))objc_msgSend)(cls, sel);
+            BDDiag([NSString stringWithFormat:@"share singleton via %s", names[i]]);
+            break;
+        }
+    }
+    if (!obj) {
+        BDDiag(@"no SAPI share singleton");
+        return;
+    }
+    const char *sels[] = { "tryShareLogin", "checkShareLogin", "syncShareLogin", "startShareLogin", NULL };
+    for (int i = 0; sels[i]; i++) {
+        SEL sel = sel_registerName(sels[i]);
+        if ([obj respondsToSelector:sel]) {
+            BDDiag([NSString stringWithFormat:@"call %s", sels[i]]);
+            ((void (*)(id, SEL))objc_msgSend)(obj, sel);
+        }
+    }
+}
+
 static void BDHookNetdiskDiag(void) {
     BDHookSecItem();
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        BDDumpSandbox();
+        BDTryShareLogin();
     });
 }
 
 static void BDHookApp(const char *exe) {
-    BDDiag([NSString stringWithFormat:@"app init 2.0.0 exe=%s", exe]);
+    BDDiag([NSString stringWithFormat:@"app init 2.1.0 exe=%s", exe]);
     if (strstr(exe, "netdisk")) {
         BDHookNetdiskDiag();
     }
@@ -422,7 +578,9 @@ static void BDHook(void) {
             BDLogMsg(@"MSHookFunction missing");
             return;
         }
-        BDLogMsg(@"init 2.0.0 securityd");
+        BDLogMsg(@"init 2.1.0 securityd");
+        BDHookC("SecTaskCopyValueForEntitlement", (void *)hook_SecTaskCopyValueForEntitlement, (void **)&orig_SecTaskCopyValueForEntitlement);
+        BDHookC("SecTaskCopyValuesForEntitlements", (void *)hook_SecTaskCopyValuesForEntitlements, (void **)&orig_SecTaskCopyValuesForEntitlements);
         _dyld_register_func_for_add_image(BDAddImage);
         return;
     }
