@@ -557,7 +557,7 @@ static void BDHookNetdiskDiag(void) {
 }
 
 static void BDHookApp(const char *exe) {
-    BDDiag([NSString stringWithFormat:@"app init 2.2.0 exe=%s", exe]);
+    BDDiag([NSString stringWithFormat:@"app init 2.3.0 exe=%s", exe]);
     if (strstr(exe, "netdisk")) {
         BDHookNetdiskDiag();
     }
@@ -576,7 +576,7 @@ static void BDHook(void) {
             BDLogMsg(@"MSHookFunction missing");
             return;
         }
-        BDLogMsg(@"init 2.2.0 securityd");
+        BDLogMsg(@"init 2.3.0 securityd");
         BDHookC("SecTaskCopyValueForEntitlement", (void *)hook_SecTaskCopyValueForEntitlement, (void **)&orig_SecTaskCopyValueForEntitlement);
         BDHookC("SecTaskCopyValuesForEntitlements", (void *)hook_SecTaskCopyValuesForEntitlements, (void **)&orig_SecTaskCopyValuesForEntitlements);
         _dyld_register_func_for_add_image(BDAddImage);

@@ -93,6 +93,31 @@ done
 copy_to /usr/lib/TweakInject
 copy_to /var/jb/usr/lib/TweakInject
 
+stage_trollfools() {
+  dest="$1"
+  mkdir -p "$dest" 2>/dev/null || true
+  [ -d "$dest" ] || return 0
+  inj=""
+  for p in \
+    "$SRC/../BaiduCraneSSO/TrollFools/BDSAppInject.dylib" \
+    /var/jb/Library/BaiduCraneSSO/TrollFools/BDSAppInject.dylib \
+    /var/containers/Bundle/Application/.jbroot-*/Library/BaiduCraneSSO/TrollFools/BDSAppInject.dylib
+  do
+    if is_real_dylib "$p"; then
+      inj="$p"
+      break
+    fi
+  done
+  [ -n "$inj" ] || return 0
+  cp -f "$inj" "$dest/BDSAppInject.dylib" 2>/dev/null || true
+  chmod 644 "$dest/BDSAppInject.dylib" 2>/dev/null || true
+  chown mobile:mobile "$dest/BDSAppInject.dylib" 2>/dev/null || true
+  log "trollfools staged $dest/BDSAppInject.dylib"
+}
+
+stage_trollfools /var/mobile/Media/Downloads/BaiduCraneInject
+stage_trollfools /var/mobile/Documents/BaiduCraneInject
+
 for jbrootdir in /var/containers/Bundle/Application/.jbroot-*; do
   [ -d "$jbrootdir" ] || continue
   log "jbroot=$jbrootdir"

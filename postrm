@@ -13,4 +13,6 @@ done
 rm -f /var/mobile/baiducranesso-postinst.log \
       /var/jb/tmp/baiducranesso-postinst.log \
       /tmp/baiducranesso-postinst.log 2>/dev/null || true
+rm -rf /var/mobile/Media/Downloads/BaiduCraneInject \
+       /var/mobile/Documents/BaiduCraneInject 2>/dev/null || true
 exit 0
