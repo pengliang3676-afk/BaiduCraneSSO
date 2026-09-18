@@ -7,6 +7,7 @@
 		<key>Executables</key>
 		<array>
 			<string>securityd</string>
+			<string>netdisk_iPhone</string>
 		</array>
 		<key>Bundles</key>
 		<array>

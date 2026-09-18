@@ -122,27 +122,24 @@ static void BDAppendGroup(CFMutableArrayRef array, CFStringRef group) {
 static CFTypeRef hook_getSecurityAccessGroupsToIgnore(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
+        // Only skip Crane remap for official/Lite's B83 group.
+        // Netdisk's LKD5676Y5W.com.baidu.shareLoginAccount must still go through
+        // createUpdatedAccessGroup so we can canonicalize it onto B83.
         CFStringRef g1 = (__bridge CFStringRef)kShareGroup;
-        CFStringRef g2 = (__bridge CFStringRef)kShareSuffix;
-        CFStringRef g3 = CFSTR("LKD5676Y5W.com.baidu.shareLoginAccount");
         CFTypeRef original = orig_getSecurityAccessGroupsToIgnore ? orig_getSecurityAccessGroupsToIgnore() : NULL;
         if (original && CFGetTypeID(original) == CFArrayGetTypeID()) {
             CFMutableArrayRef copy = CFArrayCreateMutableCopy(kCFAllocatorDefault, 0, original);
             BDAppendGroup(copy, g1);
-            BDAppendGroup(copy, g2);
-            BDAppendGroup(copy, g3);
             gIgnoreList = copy;
         } else if (original && CFGetTypeID(original) == CFSetGetTypeID()) {
             CFMutableSetRef copy = CFSetCreateMutableCopy(kCFAllocatorDefault, 0, original);
             CFSetAddValue(copy, g1);
-            CFSetAddValue(copy, g2);
-            CFSetAddValue(copy, g3);
             gIgnoreList = copy;
         } else {
-            CFStringRef values[3] = { g1, g2, g3 };
-            gIgnoreList = CFArrayCreate(kCFAllocatorDefault, (const void **)values, 3, &kCFTypeArrayCallBacks);
+            CFStringRef values[1] = { g1 };
+            gIgnoreList = CFArrayCreate(kCFAllocatorDefault, (const void **)values, 1, &kCFTypeArrayCallBacks);
         }
-        BDLogMsg(@"cached ignore list with shareLoginAccount");
+        BDLogMsg(@"cached ignore list with official shareLoginAccount only");
     });
     return gIgnoreList;
 }
@@ -152,7 +149,8 @@ static CFStringRef (*orig_createUpdatedAccessGroup)(CFStringRef group, CFStringR
 static CFStringRef hook_createUpdatedAccessGroup(CFStringRef group, CFStringRef container) {
     if (BDIsShareGroup(group)) {
         CFStringRef canon = (__bridge CFStringRef)kShareGroup;
-        BDLogMsg(@"canonicalize shareLoginAccount");
+        NSString *from = group ? (__bridge NSString *)group : @"<nil>";
+        BDLogMsg([NSString stringWithFormat:@"canonicalize shareLoginAccount from %@", from]);
         CFRetain(canon);
         return canon;
     }
@@ -559,7 +557,7 @@ static void BDHookNetdiskDiag(void) {
 }
 
 static void BDHookApp(const char *exe) {
-    BDDiag([NSString stringWithFormat:@"app init 2.1.0 exe=%s", exe]);
+    BDDiag([NSString stringWithFormat:@"app init 2.2.0 exe=%s", exe]);
     if (strstr(exe, "netdisk")) {
         BDHookNetdiskDiag();
     }
@@ -578,7 +576,7 @@ static void BDHook(void) {
             BDLogMsg(@"MSHookFunction missing");
             return;
         }
-        BDLogMsg(@"init 2.1.0 securityd");
+        BDLogMsg(@"init 2.2.0 securityd");
         BDHookC("SecTaskCopyValueForEntitlement", (void *)hook_SecTaskCopyValueForEntitlement, (void **)&orig_SecTaskCopyValueForEntitlement);
         BDHookC("SecTaskCopyValuesForEntitlements", (void *)hook_SecTaskCopyValuesForEntitlements, (void **)&orig_SecTaskCopyValuesForEntitlements);
         _dyld_register_func_for_add_image(BDAddImage);
