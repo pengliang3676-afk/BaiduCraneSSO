@@ -146,11 +146,16 @@ static CFTypeRef hook_getSecurityAccessGroupsToIgnore(void) {
 
 static CFStringRef (*orig_createUpdatedAccessGroup)(CFStringRef group, CFStringRef container);
 
+static BOOL BDIsOfficialShareGroup(CFTypeRef group) {
+    if (!group || CFGetTypeID(group) != CFStringGetTypeID()) {
+        return NO;
+    }
+    return [(__bridge NSString *)group containsString:kShareGroup];
+}
+
 static CFStringRef hook_createUpdatedAccessGroup(CFStringRef group, CFStringRef container) {
-    if (BDIsShareGroup(group)) {
+    if (BDIsOfficialShareGroup(group)) {
         CFStringRef canon = (__bridge CFStringRef)kShareGroup;
-        NSString *from = group ? (__bridge NSString *)group : @"<nil>";
-        BDLogMsg([NSString stringWithFormat:@"canonicalize shareLoginAccount from %@", from]);
         CFRetain(canon);
         return canon;
     }
@@ -429,16 +434,12 @@ static OSStatus hook_SecItemUpdate(CFDictionaryRef query, CFDictionaryRef attrs)
 }
 
 static OSStatus hook_SecItemDelete(CFDictionaryRef query) {
-    if ((BDAppKind == 2 || BDAppKind == 3) && BDIsShareQuery(query)) {
-        BDDiag(@"skip share delete");
+    if (BDAppKind == 2 && BDIsShareQuery(query)) {
+        BDDiag(@"lite keep share item");
         return errSecSuccess;
     }
-    CFDictionaryRef q2 = BDCanonQuery(query);
-    OSStatus st = orig_SecItemDelete ? orig_SecItemDelete(q2) : errSecNotAvailable;
-    BDLogShare(@"kc delete", q2, st, 0);
-    if (q2 != query) {
-        CFRelease(q2);
-    }
+    OSStatus st = orig_SecItemDelete ? orig_SecItemDelete(query) : errSecNotAvailable;
+    BDLogShare(@"kc delete", query, st, 0);
     return st;
 }
 
@@ -578,21 +579,22 @@ static void BDHookNetdiskDiag(void) {
     });
 }
 
-static void BDHookApp(const char *exe) {
-    BDDiag([NSString stringWithFormat:@"app init 2.4.5 exe=%s", exe]);
-    if (strstr(exe, "netdisk")) {
-        BDAppKind = 3;
-        BDHookNetdiskDiag();
+static void BDHookLiteDelete(void) {
+    if (!BDMSHookFunction) {
+        BDMSHookFunction = dlsym(RTLD_DEFAULT, "MSHookFunction");
+    }
+    if (!BDMSHookFunction) {
+        BDDiag(@"MSHookFunction missing in lite");
         return;
     }
+    BDHookC("SecItemDelete", (void *)hook_SecItemDelete, (void **)&orig_SecItemDelete);
+}
+
+static void BDHookApp(const char *exe) {
+    BDDiag([NSString stringWithFormat:@"app init 2.5.0 exe=%s", exe]);
     if (strstr(exe, "BaiduLite")) {
         BDAppKind = 2;
-        BDHookSecItem();
-        return;
-    }
-    if (strstr(exe, "BaiduBox")) {
-        BDAppKind = 1;
-        BDHookSecItem();
+        BDHookLiteDelete();
     }
 }
 
@@ -609,7 +611,7 @@ static void BDHook(void) {
             BDLogMsg(@"MSHookFunction missing");
             return;
         }
-        BDLogMsg(@"init 2.4.5 securityd");
+        BDLogMsg(@"init 2.5.0 securityd");
         BDHookC("SecTaskCopyValueForEntitlement", (void *)hook_SecTaskCopyValueForEntitlement, (void **)&orig_SecTaskCopyValueForEntitlement);
         BDHookC("SecTaskCopyValuesForEntitlements", (void *)hook_SecTaskCopyValuesForEntitlements, (void **)&orig_SecTaskCopyValuesForEntitlements);
         _dyld_register_func_for_add_image(BDAddImage);

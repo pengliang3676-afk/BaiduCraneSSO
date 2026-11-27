@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="2.4.5"
+VERSION="2.5.0"
 DYLIB_NAME="AAABaiduCraneSSO"
 APP_INJECT="BDSAppInject_${VERSION}"
 DEB_NAME="BaiduCraneSSO_${VERSION}_rootless.deb"
@@ -51,6 +51,7 @@ PKG="build/package"
 rm -rf "$PKG"
 mkdir -p "$PKG/DEBIAN"
 mkdir -p "$PKG/var/jb/Library/MobileSubstrate/DynamicLibraries"
+mkdir -p "$PKG/var/jb/usr/lib/TweakInject"
 mkdir -p "$PKG/var/jb/Library/BaiduCraneSSO/TrollFools"
 
 cp control "$PKG/DEBIAN/control"
@@ -61,6 +62,10 @@ cp "dist/${DYLIB_NAME}.dylib" "$PKG/var/jb/Library/MobileSubstrate/DynamicLibrar
 cp "dist/${DYLIB_NAME}.dylib" "$PKG/var/jb/Library/MobileSubstrate/DynamicLibraries/${DYLIB_NAME}Securityd.dylib"
 cp "ZZBaiduCraneSSO.plist" "$PKG/var/jb/Library/MobileSubstrate/DynamicLibraries/${DYLIB_NAME}.plist"
 cp "ZZBaiduCraneSSOSecurityd.plist" "$PKG/var/jb/Library/MobileSubstrate/DynamicLibraries/${DYLIB_NAME}Securityd.plist"
+cp "dist/${DYLIB_NAME}.dylib" "$PKG/var/jb/usr/lib/TweakInject/"
+cp "dist/${DYLIB_NAME}.dylib" "$PKG/var/jb/usr/lib/TweakInject/${DYLIB_NAME}Securityd.dylib"
+cp "ZZBaiduCraneSSO.plist" "$PKG/var/jb/usr/lib/TweakInject/${DYLIB_NAME}.plist"
+cp "ZZBaiduCraneSSOSecurityd.plist" "$PKG/var/jb/usr/lib/TweakInject/${DYLIB_NAME}Securityd.plist"
 cp "dist/${APP_INJECT}.dylib" "$PKG/var/jb/Library/BaiduCraneSSO/TrollFools/${APP_INJECT}.dylib"
 
 mkdir -p build/deb
