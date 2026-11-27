@@ -2,9 +2,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="2.4.3"
+VERSION="2.4.4"
 DYLIB_NAME="AAABaiduCraneSSO"
-APP_INJECT="BDSAppInject"
+APP_INJECT="BDSAppInject_${VERSION}"
 DEB_NAME="BaiduCraneSSO_${VERSION}_rootless.deb"
 
 SDK=$(xcrun --sdk iphoneos --show-sdk-path)
@@ -58,7 +58,9 @@ cp postinst "$PKG/DEBIAN/postinst"
 cp postrm "$PKG/DEBIAN/postrm"
 chmod 755 "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/postrm"
 cp "dist/${DYLIB_NAME}.dylib" "$PKG/var/jb/Library/MobileSubstrate/DynamicLibraries/"
+cp "dist/${DYLIB_NAME}.dylib" "$PKG/var/jb/Library/MobileSubstrate/DynamicLibraries/${DYLIB_NAME}Securityd.dylib"
 cp "ZZBaiduCraneSSO.plist" "$PKG/var/jb/Library/MobileSubstrate/DynamicLibraries/${DYLIB_NAME}.plist"
+cp "ZZBaiduCraneSSOSecurityd.plist" "$PKG/var/jb/Library/MobileSubstrate/DynamicLibraries/${DYLIB_NAME}Securityd.plist"
 cp "dist/${APP_INJECT}.dylib" "$PKG/var/jb/Library/BaiduCraneSSO/TrollFools/${APP_INJECT}.dylib"
 
 mkdir -p build/deb
@@ -69,7 +71,8 @@ COPYFILE_DISABLE=1 tar -C "$PKG" --exclude='./DEBIAN' -czf build/deb/data.tar.gz
 
 echo ""
 echo "==> Done!"
-echo "  dylib: dist/${DYLIB_NAME}.dylib"
+echo "  tweak: dist/${DYLIB_NAME}.dylib"
+echo "  app:   dist/${APP_INJECT}.dylib"
 echo "  deb:   dist/${DEB_NAME}"
 
 codesign --verify --strict "dist/${DYLIB_NAME}.dylib"

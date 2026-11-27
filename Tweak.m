@@ -391,6 +391,7 @@ static OSStatus hook_SecItemCopyMatching(CFDictionaryRef query, CFTypeRef *resul
 }
 
 static int BDAppKind = 0;
+static int BDInSecurityd = 0;
 
 static BOOL BDIsNetdiskApp(void) {
     return BDAppKind == 3;
@@ -433,7 +434,9 @@ static OSStatus hook_SecItemDelete(CFDictionaryRef query) {
         BDDiag(@"skip share delete");
         return errSecSuccess;
     }
-    CFDictionaryRef q2 = BDCanonQuery(query);
+    // securityd must not rewrite a container-prefixed delete onto the shared group.
+    // Crane deletes the prefixed item with the container. The shared B83 item stays.
+    CFDictionaryRef q2 = BDInSecurityd ? query : BDCanonQuery(query);
     OSStatus st = orig_SecItemDelete ? orig_SecItemDelete(q2) : errSecNotAvailable;
     BDLogShare(@"kc delete", q2, st, 0);
     if (q2 != query) {
@@ -579,7 +582,7 @@ static void BDHookNetdiskDiag(void) {
 }
 
 static void BDHookApp(const char *exe) {
-    BDDiag([NSString stringWithFormat:@"app init 2.4.3 exe=%s", exe]);
+    BDDiag([NSString stringWithFormat:@"app init 2.4.4 exe=%s", exe]);
     if (strstr(exe, "netdisk")) {
         BDAppKind = 3;
         BDHookNetdiskDiag();
@@ -609,10 +612,16 @@ static void BDHook(void) {
             BDLogMsg(@"MSHookFunction missing");
             return;
         }
-        BDLogMsg(@"init 2.4.3 securityd");
+        BDInSecurityd = 1;
+        BDLogMsg(@"init 2.4.4 securityd");
+        BDHookSecItem();
         BDHookC("SecTaskCopyValueForEntitlement", (void *)hook_SecTaskCopyValueForEntitlement, (void **)&orig_SecTaskCopyValueForEntitlement);
         BDHookC("SecTaskCopyValuesForEntitlements", (void *)hook_SecTaskCopyValuesForEntitlements, (void **)&orig_SecTaskCopyValuesForEntitlements);
         _dyld_register_func_for_add_image(BDAddImage);
+        uint32_t imageCount = _dyld_image_count();
+        for (uint32_t i = 0; i < imageCount; i++) {
+            BDAddImage(_dyld_get_image_header(i), _dyld_get_image_vmaddr_slide(i));
+        }
         return;
     }
     BDHookApp(exe);

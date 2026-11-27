@@ -8,12 +8,12 @@ for dest in \
   /var/containers/Bundle/Application/.jbroot-*/usr/lib/TweakInject \
   /var/containers/Bundle/Application/.jbroot-*/Library/MobileSubstrate/DynamicLibraries
 do
-  rm -f "$dest/$NAME.dylib" "$dest/$NAME.plist" 2>/dev/null || true
+  rm -f "$dest/$NAME.dylib" "$dest/$NAME.plist" \
+        "$dest/${NAME}Securityd.dylib" "$dest/${NAME}Securityd.plist" 2>/dev/null || true
 done
 rm -f /var/mobile/baiducranesso-postinst.log \
       /var/jb/tmp/baiducranesso-postinst.log \
-      /tmp/baiducranesso-postinst.log \
-      /var/mobile/Media/Downloads/baiducranesso-status.txt 2>/dev/null || true
+      /tmp/baiducranesso-postinst.log 2>/dev/null || true
 rm -rf /var/mobile/Media/Downloads/BaiduCraneInject \
        /var/mobile/Documents/BaiduCraneInject 2>/dev/null || true
 exit 0

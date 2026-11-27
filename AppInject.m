@@ -122,7 +122,7 @@ static OSStatus hook_SecItemDelete(CFDictionaryRef query) {
 
 __attribute__((constructor))
 static void BDAppInjectInit(void) {
-    BDLog(@"init 2.4.3 TrollFools dylib");
+    BDLog(@"init 2.4.4 TrollFools dylib");
     struct rebinding binds[] = {
         {"SecItemCopyMatching", (void *)hook_SecItemCopyMatching, (void **)&orig_SecItemCopyMatching},
         {"SecItemAdd", (void *)hook_SecItemAdd, (void **)&orig_SecItemAdd},

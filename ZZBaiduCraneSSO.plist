@@ -4,9 +4,10 @@
 <dict>
 	<key>Filter</key>
 	<dict>
+		<key>Mode</key>
+		<string>Any</string>
 		<key>Executables</key>
 		<array>
-			<string>securityd</string>
 			<string>BaiduBoxApp</string>
 			<string>BaiduLiteApp</string>
 			<string>netdisk_iPhone</string>

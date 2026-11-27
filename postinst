@@ -1,5 +1,6 @@
 #!/bin/sh
 NAME="AAABaiduCraneSSO"
+SECNAME="AAABaiduCraneSSOSecurityd"
 SRC=""
 
 log() {
@@ -36,9 +37,10 @@ write_plist() {
 <dict>
 	<key>Filter</key>
 	<dict>
+		<key>Mode</key>
+		<string>Any</string>
 		<key>Executables</key>
 		<array>
-			<string>securityd</string>
 			<string>BaiduBoxApp</string>
 			<string>BaiduLiteApp</string>
 			<string>netdisk_iPhone</string>
@@ -58,6 +60,28 @@ EOF
   log "plist $dest bytes=$sz"
 }
 
+write_securityd_plist() {
+  dest="$1"
+  [ -d "$dest" ] || return 0
+  cat > "$dest/$SECNAME.plist" << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Filter</key>
+	<dict>
+		<key>Executables</key>
+		<array>
+			<string>securityd</string>
+		</array>
+	</dict>
+</dict>
+</plist>
+EOF
+  chmod 644 "$dest/$SECNAME.plist" 2>/dev/null || true
+  log "securityd plist $dest"
+}
+
 copy_to() {
   dest="$1"
   [ -n "$SRC" ] || return 0
@@ -67,6 +91,14 @@ copy_to() {
   cp -f "$SRC/$NAME.dylib" "$dest/$NAME.dylib" 2>/dev/null || true
   chmod 755 "$dest/$NAME.dylib" 2>/dev/null || true
   write_plist "$dest"
+  if is_real_dylib "$SRC/$SECNAME.dylib"; then
+    cp -f "$SRC/$SECNAME.dylib" "$dest/$SECNAME.dylib" 2>/dev/null || true
+    chmod 755 "$dest/$SECNAME.dylib" 2>/dev/null || true
+    write_securityd_plist "$dest"
+    log "securityd copied to $dest"
+  else
+    log "securityd dylib missing in $SRC"
+  fi
   if is_real_dylib "$dest/$NAME.dylib"; then
     log "copied to $dest"
   else
@@ -128,9 +160,9 @@ stage_trollfools() {
   [ -d "$dest" ] || return 0
   inj=""
   for p in \
-    "$SRC/../BaiduCraneSSO/TrollFools/BDSAppInject.dylib" \
-    /var/jb/Library/BaiduCraneSSO/TrollFools/BDSAppInject.dylib \
-    /var/containers/Bundle/Application/.jbroot-*/Library/BaiduCraneSSO/TrollFools/BDSAppInject.dylib
+    "$SRC/../BaiduCraneSSO/TrollFools/BDSAppInject_"*.dylib \
+    /var/jb/Library/BaiduCraneSSO/TrollFools/BDSAppInject_*.dylib \
+    /var/containers/Bundle/Application/.jbroot-*/Library/BaiduCraneSSO/TrollFools/BDSAppInject_*.dylib
   do
     if is_real_dylib "$p"; then
       inj="$p"
@@ -138,10 +170,11 @@ stage_trollfools() {
     fi
   done
   [ -n "$inj" ] || return 0
-  cp -f "$inj" "$dest/BDSAppInject.dylib" 2>/dev/null || true
-  chmod 644 "$dest/BDSAppInject.dylib" 2>/dev/null || true
-  chown mobile:mobile "$dest/BDSAppInject.dylib" 2>/dev/null || true
-  log "trollfools staged $dest/BDSAppInject.dylib"
+  base=`basename "$inj"`
+  cp -f "$inj" "$dest/$base" 2>/dev/null || true
+  chmod 644 "$dest/$base" 2>/dev/null || true
+  chown mobile:mobile "$dest/$base" 2>/dev/null || true
+  log "trollfools staged $dest/$base"
 }
 
 stage_trollfools /var/mobile/Media/Downloads/BaiduCraneInject
@@ -156,5 +189,6 @@ done
 killall securityd 2>/dev/null || true
 killall netdisk_iPhone 2>/dev/null || true
 killall BaiduBoxApp 2>/dev/null || true
+killall BaiduLiteApp 2>/dev/null || true
 log "done"
 exit 0
