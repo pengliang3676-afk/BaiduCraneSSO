@@ -41,7 +41,7 @@ static OSStatus hook_SecItemDelete(CFDictionaryRef query) {
 __attribute__((constructor))
 static void BDAppInjectInit(void) {
     if (!BDIsLite()) {
-        BDLog(@"init 2.5.0 passthrough");
+        BDLog(@"init 2.5.1 passthrough");
         return;
     }
     typedef void *(*BDHookFn)(void *, void *, void **);
@@ -49,12 +49,12 @@ static void BDAppInjectInit(void) {
     void *sym = dlsym(RTLD_DEFAULT, "SecItemDelete");
     if (ms && sym) {
         ms(sym, (void *)hook_SecItemDelete, (void **)&orig_SecItemDelete);
-        BDLog(@"init 2.5.0 lite keep share item");
+        BDLog(@"init 2.5.1 lite keep share item");
         return;
     }
     struct rebinding binds[] = {
         {"SecItemDelete", (void *)hook_SecItemDelete, (void **)&orig_SecItemDelete},
     };
     rebind_symbols(binds, sizeof(binds) / sizeof(binds[0]));
-    BDLog(@"init 2.5.0 lite fishhook");
+    BDLog(@"init 2.5.1 lite fishhook");
 }
