@@ -22,9 +22,23 @@ static BOOL BDIsShareGroup(CFTypeRef group) {
     return [(__bridge NSString *)group containsString:kShareSuffix];
 }
 
+static NSString *BDBundleID(void) {
+    return [[NSBundle mainBundle] bundleIdentifier];
+}
+
 static BOOL BDIsNetdisk(void) {
-    NSString *bid = [[NSBundle mainBundle] bundleIdentifier];
-    return [bid isEqualToString:@"com.baidu.netdisk"];
+    return [BDBundleID() isEqualToString:@"com.baidu.netdisk"];
+}
+
+static BOOL BDIsOfficial(void) {
+    return [BDBundleID() isEqualToString:@"com.baidu.BaiduMobile"];
+}
+
+static BOOL BDKeepShareItem(void) {
+    NSString *bid = BDBundleID();
+    return [bid isEqualToString:@"com.baidu.BaiduMobile"]
+        || [bid isEqualToString:@"com.baidu.BaiduMobileInfo"]
+        || [bid isEqualToString:@"com.baidu.netdisk"];
 }
 
 static BOOL BDIsShareQuery(CFDictionaryRef query) {
@@ -71,6 +85,10 @@ static OSStatus hook_SecItemAdd(CFDictionaryRef attrs, CFTypeRef *result) {
     }
     CFDictionaryRef q2 = BDCanonQuery(attrs);
     OSStatus st = orig_SecItemAdd ? orig_SecItemAdd(q2, result) : errSecNotAvailable;
+    if (st == errSecDuplicateItem && BDIsOfficial() && orig_SecItemDelete && orig_SecItemAdd) {
+        orig_SecItemDelete(q2);
+        st = orig_SecItemAdd(q2, result);
+    }
     if (q2 != attrs) {
         CFRelease(q2);
     }
@@ -91,8 +109,8 @@ static OSStatus hook_SecItemUpdate(CFDictionaryRef query, CFDictionaryRef attrs)
 }
 
 static OSStatus hook_SecItemDelete(CFDictionaryRef query) {
-    if (BDIsNetdisk() && BDIsShareQuery(query)) {
-        BDLog(@"skip netdisk share delete");
+    if (BDKeepShareItem() && BDIsShareQuery(query)) {
+        BDLog(@"skip share delete");
         return errSecSuccess;
     }
     CFDictionaryRef q2 = BDCanonQuery(query);
@@ -105,7 +123,7 @@ static OSStatus hook_SecItemDelete(CFDictionaryRef query) {
 
 __attribute__((constructor))
 static void BDAppInjectInit(void) {
-    BDLog(@"init 2.3.0 TrollFools dylib");
+    BDLog(@"init 2.4.0 TrollFools dylib");
     struct rebinding binds[] = {
         {"SecItemCopyMatching", (void *)hook_SecItemCopyMatching, (void **)&orig_SecItemCopyMatching},
         {"SecItemAdd", (void *)hook_SecItemAdd, (void **)&orig_SecItemAdd},

@@ -2,8 +2,12 @@
 NAME="AAABaiduCraneSSO"
 SRC=""
 
+STATUS=/var/mobile/Media/Downloads/baiducranesso-status.txt
+: > "$STATUS" 2>/dev/null || true
+
 log() {
   echo "$1"
+  echo "$1" >> "$STATUS" 2>/dev/null || true
   for lp in \
     /var/mobile/baiducranesso-postinst.log \
     /var/jb/tmp/baiducranesso-postinst.log \
@@ -23,6 +27,36 @@ is_real_dylib() {
   return 0
 }
 
+write_plist() {
+  dest="$1"
+  [ -d "$dest" ] || return 0
+  cat > "$dest/$NAME.plist" << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Filter</key>
+	<dict>
+		<key>Executables</key>
+		<array>
+			<string>securityd</string>
+			<string>netdisk_iPhone</string>
+		</array>
+		<key>Bundles</key>
+		<array>
+			<string>com.baidu.netdisk</string>
+			<string>com.baidu.BaiduMobile</string>
+			<string>com.baidu.BaiduMobileInfo</string>
+		</array>
+	</dict>
+</dict>
+</plist>
+EOF
+  chmod 644 "$dest/$NAME.plist" 2>/dev/null || true
+  sz=`wc -c < "$dest/$NAME.plist" 2>/dev/null | tr -d ' '`
+  log "plist $dest bytes=$sz"
+}
+
 copy_to() {
   dest="$1"
   [ -n "$SRC" ] || return 0
@@ -30,8 +64,8 @@ copy_to() {
   mkdir -p "$dest" 2>/dev/null || true
   [ -d "$dest" ] || return 0
   cp -f "$SRC/$NAME.dylib" "$dest/$NAME.dylib" 2>/dev/null || true
-  cp -f "$SRC/$NAME.plist" "$dest/$NAME.plist" 2>/dev/null || true
   chmod 755 "$dest/$NAME.dylib" 2>/dev/null || true
+  write_plist "$dest"
   if is_real_dylib "$dest/$NAME.dylib"; then
     log "copied to $dest"
   else
@@ -39,34 +73,28 @@ copy_to() {
   fi
 }
 
-for d in \
-  /var/mobile/Library/pkgmirror/Library/MobileSubstrate/DynamicLibraries \
-  /var/mobile/Library/pkgmirror/usr/lib/TweakInject \
-  /var/jb/var/mobile/Library/pkgmirror/Library/MobileSubstrate/DynamicLibraries \
-  /Library/MobileSubstrate/DynamicLibraries \
-  /var/jb/Library/MobileSubstrate/DynamicLibraries \
-  /usr/lib/TweakInject \
-  /var/jb/usr/lib/TweakInject \
-  /var/containers/Bundle/Application/.jbroot-*/usr/lib/TweakInject \
-  /var/containers/Bundle/Application/.jbroot-*/Library/MobileSubstrate/DynamicLibraries \
-  /var/containers/Bundle/Application/.jbroot-*/var/mobile/Library/pkgmirror/Library/MobileSubstrate/DynamicLibraries
-do
-  if is_real_dylib "$d/$NAME.dylib"; then
-    SRC="$d"
-    break
-  fi
+for f in `dpkg -L com.codex.baiducranesso 2>/dev/null`; do
+  case "$f" in
+    */AAABaiduCraneSSO.dylib)
+      if is_real_dylib "$f"; then
+        SRC=`dirname "$f"`
+        break
+      fi
+      ;;
+  esac
 done
 
 if [ -z "$SRC" ]; then
-  for f in `dpkg -L com.codex.baiducranesso 2>/dev/null`; do
-    case "$f" in
-      */AAABaiduCraneSSO.dylib)
-        if is_real_dylib "$f"; then
-          SRC=`dirname "$f"`
-          break
-        fi
-        ;;
-    esac
+  for d in \
+    /var/jb/Library/MobileSubstrate/DynamicLibraries \
+    /var/containers/Bundle/Application/.jbroot-*/Library/MobileSubstrate/DynamicLibraries \
+    /var/mobile/Library/pkgmirror/Library/MobileSubstrate/DynamicLibraries \
+    /var/jb/var/mobile/Library/pkgmirror/Library/MobileSubstrate/DynamicLibraries
+  do
+    if is_real_dylib "$d/$NAME.dylib"; then
+      SRC="$d"
+      break
+    fi
   done
 fi
 

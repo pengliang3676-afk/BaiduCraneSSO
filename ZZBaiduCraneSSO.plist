@@ -13,6 +13,7 @@
 		<array>
 			<string>com.baidu.netdisk</string>
 			<string>com.baidu.BaiduMobile</string>
+			<string>com.baidu.BaiduMobileInfo</string>
 		</array>
 	</dict>
 </dict>

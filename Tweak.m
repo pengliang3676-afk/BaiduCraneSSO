@@ -390,9 +390,23 @@ static OSStatus hook_SecItemCopyMatching(CFDictionaryRef query, CFTypeRef *resul
     return st;
 }
 
+static int BDAppKind = 0;
+
+static BOOL BDIsNetdiskApp(void) {
+    return BDAppKind == 3;
+}
+
 static OSStatus hook_SecItemAdd(CFDictionaryRef attrs, CFTypeRef *result) {
+    if (BDIsNetdiskApp() && BDIsShareQuery(attrs)) {
+        BDDiag(@"skip netdisk share add");
+        return errSecSuccess;
+    }
     CFDictionaryRef q2 = BDCanonQuery(attrs);
     OSStatus st = orig_SecItemAdd ? orig_SecItemAdd(q2, result) : errSecNotAvailable;
+    if (st == errSecDuplicateItem && BDAppKind == 1 && orig_SecItemDelete && orig_SecItemAdd) {
+        orig_SecItemDelete(q2);
+        st = orig_SecItemAdd(q2, result);
+    }
     BDLogShare(@"kc add", q2, st, 0);
     if (q2 != attrs) {
         CFRelease(q2);
@@ -401,6 +415,10 @@ static OSStatus hook_SecItemAdd(CFDictionaryRef attrs, CFTypeRef *result) {
 }
 
 static OSStatus hook_SecItemUpdate(CFDictionaryRef query, CFDictionaryRef attrs) {
+    if (BDIsNetdiskApp() && BDIsShareQuery(query)) {
+        BDDiag(@"skip netdisk share update");
+        return errSecSuccess;
+    }
     CFDictionaryRef q2 = BDCanonQuery(query);
     OSStatus st = orig_SecItemUpdate ? orig_SecItemUpdate(q2, attrs) : errSecNotAvailable;
     BDLogShare(@"kc update", q2, st, 0);
@@ -411,6 +429,10 @@ static OSStatus hook_SecItemUpdate(CFDictionaryRef query, CFDictionaryRef attrs)
 }
 
 static OSStatus hook_SecItemDelete(CFDictionaryRef query) {
+    if (BDAppKind != 0 && BDIsShareQuery(query)) {
+        BDDiag(@"skip share delete");
+        return errSecSuccess;
+    }
     CFDictionaryRef q2 = BDCanonQuery(query);
     OSStatus st = orig_SecItemDelete ? orig_SecItemDelete(q2) : errSecNotAvailable;
     BDLogShare(@"kc delete", q2, st, 0);
@@ -557,9 +579,20 @@ static void BDHookNetdiskDiag(void) {
 }
 
 static void BDHookApp(const char *exe) {
-    BDDiag([NSString stringWithFormat:@"app init 2.3.0 exe=%s", exe]);
+    BDDiag([NSString stringWithFormat:@"app init 2.4.0 exe=%s", exe]);
     if (strstr(exe, "netdisk")) {
+        BDAppKind = 3;
         BDHookNetdiskDiag();
+        return;
+    }
+    if (strstr(exe, "BaiduLite")) {
+        BDAppKind = 2;
+        BDHookSecItem();
+        return;
+    }
+    if (strstr(exe, "BaiduBox")) {
+        BDAppKind = 1;
+        BDHookSecItem();
     }
 }
 
@@ -576,7 +609,7 @@ static void BDHook(void) {
             BDLogMsg(@"MSHookFunction missing");
             return;
         }
-        BDLogMsg(@"init 2.3.0 securityd");
+        BDLogMsg(@"init 2.4.0 securityd");
         BDHookC("SecTaskCopyValueForEntitlement", (void *)hook_SecTaskCopyValueForEntitlement, (void **)&orig_SecTaskCopyValueForEntitlement);
         BDHookC("SecTaskCopyValuesForEntitlements", (void *)hook_SecTaskCopyValuesForEntitlements, (void **)&orig_SecTaskCopyValuesForEntitlements);
         _dyld_register_func_for_add_image(BDAddImage);
