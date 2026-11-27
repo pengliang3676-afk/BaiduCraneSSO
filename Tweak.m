@@ -11,10 +11,12 @@
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import <Security/Security.h>
-#import <libproc.h>
 #import <spawn.h>
 #import <sys/wait.h>
 #import <unistd.h>
+
+extern int proc_listallpids(void *buffer, int buffersize);
+extern int proc_pidpath(int pid, void *buffer, uint32_t buffersize);
 
 static NSString * const kShareGroup = @"B83JBVZ6M5.com.baidu.shareLoginAccount";
 static NSString * const kShareSuffix = @"com.baidu.shareLoginAccount";
