@@ -85,9 +85,14 @@ static OSStatus hook_SecItemAdd(CFDictionaryRef attrs, CFTypeRef *result) {
     }
     CFDictionaryRef q2 = BDCanonQuery(attrs);
     OSStatus st = orig_SecItemAdd ? orig_SecItemAdd(q2, result) : errSecNotAvailable;
-    if (st == errSecDuplicateItem && BDIsOfficial() && orig_SecItemDelete && orig_SecItemAdd) {
-        orig_SecItemDelete(q2);
-        st = orig_SecItemAdd(q2, result);
+    if (st == errSecDuplicateItem && BDIsOfficial() && orig_SecItemUpdate) {
+        CFMutableDictionaryRef upd = CFDictionaryCreateMutableCopy(kCFAllocatorDefault, 0, q2);
+        CFDictionaryRemoveValue(upd, kSecClass);
+        CFDictionaryRemoveValue(upd, kSecAttrAccessGroup);
+        CFDictionaryRemoveValue(upd, kSecAttrAccount);
+        CFDictionaryRemoveValue(upd, kSecAttrService);
+        st = orig_SecItemUpdate(q2, upd);
+        CFRelease(upd);
     }
     if (q2 != attrs) {
         CFRelease(q2);
@@ -123,7 +128,7 @@ static OSStatus hook_SecItemDelete(CFDictionaryRef query) {
 
 __attribute__((constructor))
 static void BDAppInjectInit(void) {
-    BDLog(@"init 2.4.0 TrollFools dylib");
+    BDLog(@"init 2.4.2 TrollFools dylib");
     struct rebinding binds[] = {
         {"SecItemCopyMatching", (void *)hook_SecItemCopyMatching, (void **)&orig_SecItemCopyMatching},
         {"SecItemAdd", (void *)hook_SecItemAdd, (void **)&orig_SecItemAdd},

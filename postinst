@@ -2,18 +2,17 @@
 NAME="AAABaiduCraneSSO"
 SRC=""
 
-STATUS=/var/mobile/Media/Downloads/baiducranesso-status.txt
-: > "$STATUS" 2>/dev/null || true
-
 log() {
   echo "$1"
-  echo "$1" >> "$STATUS" 2>/dev/null || true
   for lp in \
     /var/mobile/baiducranesso-postinst.log \
     /var/jb/tmp/baiducranesso-postinst.log \
     /tmp/baiducranesso-postinst.log
   do
-    echo "$1" >> "$lp" 2>/dev/null || true
+    dir=`dirname "$lp"`
+    if [ -d "$dir" ]; then
+      echo "$1" >> "$lp" 2>/dev/null || true
+    fi
   done
 }
 
@@ -40,6 +39,8 @@ write_plist() {
 		<key>Executables</key>
 		<array>
 			<string>securityd</string>
+			<string>BaiduBoxApp</string>
+			<string>BaiduLiteApp</string>
 			<string>netdisk_iPhone</string>
 		</array>
 		<key>Bundles</key>

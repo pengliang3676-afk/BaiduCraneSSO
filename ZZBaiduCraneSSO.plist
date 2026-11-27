@@ -7,6 +7,8 @@
 		<key>Executables</key>
 		<array>
 			<string>securityd</string>
+			<string>BaiduBoxApp</string>
+			<string>BaiduLiteApp</string>
 			<string>netdisk_iPhone</string>
 		</array>
 		<key>Bundles</key>
