@@ -242,10 +242,36 @@ if [ -z "$inject_dylib" ] && [ -f "/Library/MobileSubstrate/DynamicLibraries/$SE
   inject_dylib="/Library/MobileSubstrate/DynamicLibraries/$SECNAME.dylib"
 fi
 
-set -- `pidof securityd 2>/dev/null || true`
-spid="$1"
-set -- `pidof cranehelperd 2>/dev/null || true`
-hpid="$1"
+log "postinst 2.5.4"
+log "tools launchctl=$(command -v launchctl 2>/dev/null || true) ps=$(command -v ps 2>/dev/null || true) pidof=$(command -v pidof 2>/dev/null || true)"
+
+hprint=`launchctl print system/com.opa334.cranehelperd 2>/dev/null | grep 'pid =' | head -1 || true`
+log "cranehelperd-print=$hprint"
+hpid=`echo "$hprint" | sed 's/.*pid = *//' | sed 's/[^0-9].*//' || true`
+
+sprint=`launchctl print system/com.apple.securityd 2>/dev/null | grep 'pid =' | head -1 || true`
+log "securityd-print=$sprint"
+spid=`echo "$sprint" | sed 's/.*pid = *//' | sed 's/[^0-9].*//' || true`
+
+if [ -z "$hpid" ]; then
+  hps=`ps -ax -o pid=,command= 2>/dev/null | grep 'cranehelperd' | grep -v grep | head -1 || true`
+  log "cranehelperd-ps=$hps"
+  hpid=`echo "$hps" | sed 's/^ *//' | sed 's/ .*//' || true`
+fi
+if [ -z "$spid" ]; then
+  sps=`ps -ax -o pid=,command= 2>/dev/null | grep 'libexec/securityd' | grep -v grep | head -1 || true`
+  log "securityd-ps=$sps"
+  spid=`echo "$sps" | sed 's/^ *//' | sed 's/ .*//' || true`
+fi
+
+case "$hpid" in
+  *[!0-9]*) hpid="" ;;
+esac
+case "$spid" in
+  *[!0-9]*) spid="" ;;
+esac
+
+log "resolved securityd=$spid cranehelperd=$hpid dylib=$inject_dylib"
 inject_one "$spid" "$inject_dylib" securityd
 inject_one "$hpid" "$inject_dylib" cranehelperd
 log "done"
