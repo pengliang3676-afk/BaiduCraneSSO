@@ -1,6 +1,7 @@
 #!/bin/sh
 NAME="AAABaiduCraneSSO"
 SECNAME="AAABaiduCraneSSOSecurityd"
+HELPER="AAABaiduCraneSSOHelper"
 SRC=""
 
 log() {
@@ -98,6 +99,13 @@ copy_to() {
     log "securityd copied to $dest"
   else
     log "securityd dylib missing in $SRC"
+  fi
+  if is_real_dylib "$SRC/$HELPER.dylib"; then
+    cp -f "$SRC/$HELPER.dylib" "$dest/$HELPER.dylib" 2>/dev/null || true
+    chmod 755 "$dest/$HELPER.dylib" 2>/dev/null || true
+    cp -f "$SRC/$HELPER.plist" "$dest/$HELPER.plist" 2>/dev/null || true
+    chmod 644 "$dest/$HELPER.plist" 2>/dev/null || true
+    log "helper copied to $dest"
   fi
   if is_real_dylib "$dest/$NAME.dylib"; then
     log "copied to $dest"

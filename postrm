@@ -9,7 +9,8 @@ for dest in \
   /var/containers/Bundle/Application/.jbroot-*/Library/MobileSubstrate/DynamicLibraries
 do
   rm -f "$dest/$NAME.dylib" "$dest/$NAME.plist" \
-        "$dest/${NAME}Securityd.dylib" "$dest/${NAME}Securityd.plist" 2>/dev/null || true
+        "$dest/${NAME}Securityd.dylib" "$dest/${NAME}Securityd.plist" \
+        "$dest/${NAME}Helper.dylib" "$dest/${NAME}Helper.plist" 2>/dev/null || true
 done
 rm -f /var/mobile/baiducranesso-postinst.log \
       /var/jb/tmp/baiducranesso-postinst.log \

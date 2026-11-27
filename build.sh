@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="2.5.1"
+VERSION="2.5.2"
 DYLIB_NAME="AAABaiduCraneSSO"
 APP_INJECT="BDSAppInject_${VERSION}"
 DEB_NAME="BaiduCraneSSO_${VERSION}_rootless.deb"
@@ -61,6 +61,8 @@ cp "dist/${DYLIB_NAME}.dylib" "$PKG/var/jb/Library/MobileSubstrate/DynamicLibrar
 cp "dist/${DYLIB_NAME}.dylib" "$PKG/var/jb/Library/MobileSubstrate/DynamicLibraries/${DYLIB_NAME}Securityd.dylib"
 cp "ZZBaiduCraneSSO.plist" "$PKG/var/jb/Library/MobileSubstrate/DynamicLibraries/${DYLIB_NAME}.plist"
 cp "ZZBaiduCraneSSOSecurityd.plist" "$PKG/var/jb/Library/MobileSubstrate/DynamicLibraries/${DYLIB_NAME}Securityd.plist"
+cp "dist/${DYLIB_NAME}.dylib" "$PKG/var/jb/Library/MobileSubstrate/DynamicLibraries/${DYLIB_NAME}Helper.dylib"
+cp "ZZBaiduCraneSSOHelper.plist" "$PKG/var/jb/Library/MobileSubstrate/DynamicLibraries/${DYLIB_NAME}Helper.plist"
 cp "dist/${APP_INJECT}.dylib" "$PKG/var/jb/Library/BaiduCraneSSO/TrollFools/${APP_INJECT}.dylib"
 
 mkdir -p build/deb

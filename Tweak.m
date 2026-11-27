@@ -434,8 +434,8 @@ static OSStatus hook_SecItemUpdate(CFDictionaryRef query, CFDictionaryRef attrs)
 }
 
 static OSStatus hook_SecItemDelete(CFDictionaryRef query) {
-    if (BDAppKind == 2 && BDIsShareQuery(query)) {
-        BDDiag(@"lite keep share item");
+    if ((BDAppKind == 2 || BDAppKind == 4) && BDIsShareQuery(query)) {
+        BDDiag(@"keep share item");
         return errSecSuccess;
     }
     OSStatus st = orig_SecItemDelete ? orig_SecItemDelete(query) : errSecNotAvailable;
@@ -591,7 +591,7 @@ static void BDHookLiteDelete(void) {
 }
 
 static void BDHookApp(const char *exe) {
-    BDDiag([NSString stringWithFormat:@"app init 2.5.1 exe=%s", exe]);
+    BDDiag([NSString stringWithFormat:@"app init 2.5.2 exe=%s", exe]);
     if (strstr(exe, "BaiduLite")) {
         BDAppKind = 2;
         BDHookLiteDelete();
@@ -611,7 +611,7 @@ static void BDHook(void) {
             BDLogMsg(@"MSHookFunction missing");
             return;
         }
-        BDLogMsg(@"init 2.5.1 securityd");
+        BDLogMsg(@"init 2.5.2 securityd");
         BDHookC("SecTaskCopyValueForEntitlement", (void *)hook_SecTaskCopyValueForEntitlement, (void **)&orig_SecTaskCopyValueForEntitlement);
         BDHookC("SecTaskCopyValuesForEntitlements", (void *)hook_SecTaskCopyValuesForEntitlements, (void **)&orig_SecTaskCopyValuesForEntitlements);
         _dyld_register_func_for_add_image(BDAddImage);
@@ -619,6 +619,12 @@ static void BDHook(void) {
         for (uint32_t i = 0; i < imageCount; i++) {
             BDAddImage(_dyld_get_image_header(i), _dyld_get_image_vmaddr_slide(i));
         }
+        return;
+    }
+    if (strstr(exe, "cranehelperd") || strstr(exe, "Preferences")) {
+        BDAppKind = 4;
+        BDDiag(@"helper init 2.5.2");
+        BDHookLiteDelete();
         return;
     }
     BDHookApp(exe);
