@@ -7,7 +7,6 @@
 		<key>Executables</key>
 		<array>
 			<string>cranehelperd</string>
-			<string>Preferences</string>
 		</array>
 	</dict>
 </dict>

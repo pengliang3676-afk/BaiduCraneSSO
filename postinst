@@ -198,5 +198,55 @@ killall securityd 2>/dev/null || true
 killall netdisk_iPhone 2>/dev/null || true
 killall BaiduBoxApp 2>/dev/null || true
 killall BaiduLiteApp 2>/dev/null || true
+sleep 1 2>/dev/null || true
+
+inject_one() {
+  pid="$1"
+  dylib="$2"
+  label="$3"
+  if [ -z "$pid" ] || [ -z "$dylib" ] || [ ! -f "$dylib" ]; then
+    log "inject skip $label pid=$pid dylib=$dylib"
+    return 0
+  fi
+  for tool in /usr/bin/cynject /usr/bin/cynject.old /usr/libexec/libhooker/libsyringe; do
+    if [ -x "$tool" ]; then
+      rc=0
+      "$tool" "$pid" "$dylib" >/dev/null 2>&1 || rc=$?
+      log "inject $label tool=$tool rc=$rc pid=$pid"
+      if [ "$rc" = "0" ]; then
+        return 0
+      fi
+    fi
+  done
+  log "inject failed $label"
+}
+
+inject_dylib=""
+for crane in \
+  /var/containers/Bundle/Application/.jbroot-*/Library/MobileSubstrate/DynamicLibraries/CraneSupport.dylib \
+  /var/containers/Bundle/Application/.jbroot-*/usr/lib/TweakInject/CraneSupport.dylib \
+  /var/jb/Library/MobileSubstrate/DynamicLibraries/CraneSupport.dylib \
+  /var/jb/usr/lib/TweakInject/CraneSupport.dylib \
+  /Library/MobileSubstrate/DynamicLibraries/CraneSupport.dylib
+do
+  if [ -f "$crane" ]; then
+    dir=`dirname "$crane"`
+    if [ -f "$dir/$SECNAME.dylib" ]; then
+      inject_dylib="$dir/$SECNAME.dylib"
+      log "beside crane $inject_dylib"
+      break
+    fi
+  fi
+done
+if [ -z "$inject_dylib" ] && [ -f "/Library/MobileSubstrate/DynamicLibraries/$SECNAME.dylib" ]; then
+  inject_dylib="/Library/MobileSubstrate/DynamicLibraries/$SECNAME.dylib"
+fi
+
+set -- `pidof securityd 2>/dev/null || true`
+spid="$1"
+set -- `pidof cranehelperd 2>/dev/null || true`
+hpid="$1"
+inject_one "$spid" "$inject_dylib" securityd
+inject_one "$hpid" "$inject_dylib" cranehelperd
 log "done"
 exit 0

@@ -11,6 +11,10 @@
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import <Security/Security.h>
+#import <libproc.h>
+#import <spawn.h>
+#import <sys/wait.h>
+#import <unistd.h>
 
 static NSString * const kShareGroup = @"B83JBVZ6M5.com.baidu.shareLoginAccount";
 static NSString * const kShareSuffix = @"com.baidu.shareLoginAccount";
@@ -591,11 +595,134 @@ static void BDHookLiteDelete(void) {
 }
 
 static void BDHookApp(const char *exe) {
-    BDDiag([NSString stringWithFormat:@"app init 2.5.2 exe=%s", exe]);
+    BDDiag([NSString stringWithFormat:@"app init 2.5.3 exe=%s", exe]);
     if (strstr(exe, "BaiduLite")) {
         BDAppKind = 2;
         BDHookLiteDelete();
     }
+}
+
+static pid_t BDFindExe(const char *suffix) {
+    int estimate = proc_listallpids(NULL, 0);
+    if (estimate <= 0) {
+        return 0;
+    }
+    estimate += 32;
+    pid_t *pids = calloc((size_t)estimate, sizeof(pid_t));
+    if (!pids) {
+        return 0;
+    }
+    int count = proc_listallpids(pids, estimate * (int)sizeof(pid_t));
+    if (count > estimate) {
+        count = estimate;
+    }
+    if (count < 0) {
+        count = 0;
+    }
+    pid_t found = 0;
+    size_t suffixLen = strlen(suffix);
+    for (int i = 0; i < count; i++) {
+        char path[1024];
+        if (proc_pidpath(pids[i], path, sizeof(path)) <= 0) {
+            continue;
+        }
+        size_t n = strlen(path);
+        if (n >= suffixLen && strcmp(path + n - suffixLen, suffix) == 0) {
+            found = pids[i];
+            break;
+        }
+    }
+    free(pids);
+    return found;
+}
+
+static int BDRunInject(const char *tool, pid_t pid, const char *dylib) {
+    char pidbuf[32];
+    snprintf(pidbuf, sizeof(pidbuf), "%d", (int)pid);
+    char *argv[] = { (char *)tool, pidbuf, (char *)dylib, NULL };
+    pid_t child = 0;
+    int rc = posix_spawn(&child, tool, NULL, NULL, argv, NULL);
+    if (rc != 0) {
+        return rc;
+    }
+    int status = 0;
+    if (waitpid(child, &status, 0) < 0) {
+        return 255;
+    }
+    if (WIFEXITED(status)) {
+        return WEXITSTATUS(status);
+    }
+    return 256;
+}
+
+// cranehelperd is the process that actually loads CraneSupport into securityd.
+// ElleKit's securityd filter never mapped this dylib, so follow that injector.
+static void BDInjectSecurityd(void) {
+    static pid_t donePid = 0;
+    static pid_t loggedPid = 0;
+    pid_t pid = BDFindExe("/usr/libexec/securityd");
+    if (pid <= 0 || pid == donePid) {
+        return;
+    }
+    const char *tools[] = {
+        "/usr/bin/cynject",
+        "/usr/bin/cynject.old",
+        "/usr/libexec/libhooker/libsyringe",
+        NULL
+    };
+    const char *tool = NULL;
+    for (int i = 0; tools[i]; i++) {
+        if (access(tools[i], X_OK) == 0) {
+            tool = tools[i];
+            break;
+        }
+    }
+    if (!tool) {
+        if (loggedPid != pid) {
+            BDLogMsg(@"inject tool missing");
+            loggedPid = pid;
+        }
+        return;
+    }
+    const char *paths[] = {
+        "/Library/MobileSubstrate/DynamicLibraries/AAABaiduCraneSSOSecurityd.dylib",
+        "/var/jb/Library/MobileSubstrate/DynamicLibraries/AAABaiduCraneSSOSecurityd.dylib",
+        NULL
+    };
+    int rc = 1;
+    const char *used = NULL;
+    for (int i = 0; paths[i]; i++) {
+        if (access(paths[i], R_OK) != 0) {
+            continue;
+        }
+        rc = BDRunInject(tool, pid, paths[i]);
+        used = paths[i];
+        if (rc == 0) {
+            break;
+        }
+    }
+    if (rc == 0) {
+        donePid = pid;
+        BDLogMsg([NSString stringWithFormat:@"inject securityd pid=%d via %s path=%s", (int)pid, tool, used]);
+    } else if (loggedPid != pid) {
+        BDLogMsg([NSString stringWithFormat:@"inject securityd pid=%d via %s rc=%d", (int)pid, tool, rc]);
+        loggedPid = pid;
+    }
+}
+
+static void BDStartSecuritydWatch(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        BDInjectSecurityd();
+        dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+        dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), 3 * NSEC_PER_SEC, NSEC_PER_SEC);
+        dispatch_source_set_event_handler(timer, ^{
+            BDInjectSecurityd();
+        });
+        dispatch_resume(timer);
+        static dispatch_source_t held;
+        held = timer;
+    });
 }
 
 static void BDHook(void) {
@@ -611,7 +738,7 @@ static void BDHook(void) {
             BDLogMsg(@"MSHookFunction missing");
             return;
         }
-        BDLogMsg(@"init 2.5.2 securityd");
+        BDLogMsg(@"init 2.5.3 securityd");
         BDHookC("SecTaskCopyValueForEntitlement", (void *)hook_SecTaskCopyValueForEntitlement, (void **)&orig_SecTaskCopyValueForEntitlement);
         BDHookC("SecTaskCopyValuesForEntitlements", (void *)hook_SecTaskCopyValuesForEntitlements, (void **)&orig_SecTaskCopyValuesForEntitlements);
         _dyld_register_func_for_add_image(BDAddImage);
@@ -621,10 +748,9 @@ static void BDHook(void) {
         }
         return;
     }
-    if (strstr(exe, "cranehelperd") || strstr(exe, "Preferences")) {
-        BDAppKind = 4;
-        BDDiag(@"helper init 2.5.2");
-        BDHookLiteDelete();
+    if (strstr(exe, "cranehelperd")) {
+        BDLogMsg(@"cranehelperd init 2.5.3");
+        BDStartSecuritydWatch();
         return;
     }
     BDHookApp(exe);
