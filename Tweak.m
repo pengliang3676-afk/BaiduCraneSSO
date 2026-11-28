@@ -426,6 +426,8 @@ static id BDVisibleResponder(SEL sel) {
 
 static NSUInteger BDConsumedHash = 0;
 
+static int BDHandoffDone = 0;
+
 static BOOL BDSubmitQRText(NSString *text) {
     if (BDLooksLikeCredential(text) || text.hash == BDConsumedHash) {
         if (BDLooksLikeCredential(text)) {
@@ -493,7 +495,6 @@ static void BDConsumeImage(UIImage *image, BOOL strict, void (^done)(BOOL used))
 }
 
 static int BDBoxBusy = 0;
-static int BDHandoffDone = 0;
 static CFAbsoluteTime BDAlbumUntil = 0;
 static NSUInteger BDSkippedAsset = 0;
 
