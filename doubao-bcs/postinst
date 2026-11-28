@@ -1,5 +1,5 @@
 #!/bin/sh
-VERSION=2.6.2
+VERSION=2.6.3
 LABEL=system/com.doubao.bcsd
 LOG=/var/tmp/bcs-postinst.log
 PUBLIC_DIR=/var/mobile/Media/Downloads/BCS
@@ -65,7 +65,8 @@ fi
 "$DAEMON" --once >> "$PUBLIC_LOG" 2>&1
 ONCE_RC=$?
 log "inject-once-rc=$ONCE_RC"
-
+"$DAEMON" --probe >> "$PUBLIC_LOG" 2>&1 || true
+log "probe=finished"
 if [ -x /usr/bin/launchctl ] || [ -x /bin/launchctl ]; then
   LAUNCHCTL=/usr/bin/launchctl
   [ -x "$LAUNCHCTL" ] || LAUNCHCTL=/bin/launchctl

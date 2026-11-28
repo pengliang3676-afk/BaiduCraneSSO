@@ -14,7 +14,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define BCS_VERSION "2.6.2"
+#define BCS_VERSION "2.6.3"
 #define BCS_MAX_TOOLS 24
 
 extern char **environ;
@@ -89,6 +89,10 @@ static void BCSLocateTools(void) {
         "/usr/bin/cynject",
         "/usr/bin/cynject.old",
         "/usr/libexec/cynject",
+        "/usr/local/bin/cynject",
+        "/usr/local/libexec/libhooker/libsyringe",
+        "/var/jb/usr/local/bin/cynject",
+        "/var/jb/usr/local/libexec/libhooker/libsyringe",
         "/var/jb/usr/libexec/libhooker/libsyringe",
         "/var/jb/usr/bin/cynject",
         "/var/jb/usr/bin/cynject.old",
@@ -99,6 +103,8 @@ static void BCSLocateTools(void) {
     BCSAddToolPattern("/var/containers/Bundle/Application/.jbroot-*/usr/bin/cynject");
     BCSAddToolPattern("/var/containers/Bundle/Application/.jbroot-*/usr/bin/cynject.old");
     BCSAddToolPattern("/var/containers/Bundle/Application/.jbroot-*/usr/libexec/cynject");
+    BCSAddToolPattern("/var/containers/Bundle/Application/.jbroot-*/usr/local/bin/cynject");
+    BCSAddToolPattern("/var/containers/Bundle/Application/.jbroot-*/usr/local/libexec/libhooker/libsyringe");
 }
 
 static int BCSCopyExisting(char *destination, size_t size, const char *path) {
@@ -131,6 +137,82 @@ static void BCSLocateDylib(const char *argv0) {
         }
         globfree(&matches);
     }
+}
+
+static void BCSEnsurePublicDir(void) {
+    mkdir("/var/mobile/Media/Downloads/BCS", 0755);
+    chown("/var/mobile/Media/Downloads/BCS", 501, 501);
+    chmod("/var/mobile/Media/Downloads/BCS", 0755);
+}
+
+static void BCSProbeCopy(const char *source, const char *name, int index) {
+    FILE *input = fopen(source, "rb");
+    if (!input) return;
+    char destination[PATH_MAX];
+    snprintf(destination, sizeof(destination), "/var/mobile/Media/Downloads/BCS/%02d-%s", index, name);
+    FILE *output = fopen(destination, "wb");
+    if (!output) {
+        BCSLog("probe-copy-denied source=%s", source);
+        fclose(input);
+        return;
+    }
+    char buffer[16384];
+    size_t total = 0;
+    for (;;) {
+        size_t count = fread(buffer, 1, sizeof(buffer), input);
+        if (count) {
+            if (fwrite(buffer, 1, count, output) != count) break;
+            total += count;
+        }
+        if (count < sizeof(buffer)) break;
+    }
+    fclose(input);
+    fclose(output);
+    chown(destination, 501, 501);
+    chmod(destination, 0644);
+    BCSLog("probe-copied name=%s bytes=%zu", name, total);
+}
+
+static void BCSProbeRoot(const char *root, int index) {
+    const char *relative[] = {
+        "/usr/local/libexec/cranehelperd",
+        "/usr/lib/TweakInject/CraneSupport.dylib",
+        "/Library/MobileSubstrate/DynamicLibraries/CraneSupport.dylib",
+        "/usr/lib/libhooker.dylib",
+        "/usr/lib/libsubstrate.dylib",
+        "/usr/lib/libellekit.dylib",
+        "/Library/Frameworks/ElleKit.framework/ElleKit",
+        "/usr/lib/libjailbreakd.dylib",
+        "/usr/libexec/jailbreakd",
+        "/usr/local/libexec/jailbreakd",
+        "/usr/libexec/libhooker/libsyringe",
+        "/usr/local/libexec/libhooker/libsyringe",
+        "/usr/bin/cynject",
+        "/usr/local/bin/cynject",
+    };
+    for (size_t item = 0; item < sizeof(relative) / sizeof(relative[0]); item++) {
+        char path[PATH_MAX];
+        snprintf(path, sizeof(path), "%s%s", root, relative[item]);
+        if (access(path, F_OK) != 0) continue;
+        const char *name = strrchr(path, '/');
+        name = name ? name + 1 : "component";
+        BCSLog("probe-found path=%s executable=%d", path, BCSExecutable(path));
+        BCSProbeCopy(path, name, index * 100 + (int)item);
+    }
+}
+
+static void BCSProbe(void) {
+    BCSEnsurePublicDir();
+    BCSProbeRoot("/var/jb", 0);
+    glob_t matches;
+    memset(&matches, 0, sizeof(matches));
+    if (glob("/var/containers/Bundle/Application/.jbroot-*", 0, NULL, &matches) == 0) {
+        for (size_t index = 0; index < matches.gl_pathc; index++) {
+            BCSProbeRoot(matches.gl_pathv[index], (int)index + 1);
+        }
+    }
+    globfree(&matches);
+    BCSLog("probe-done");
 }
 
 static pid_t BCSFindSecurityd(void) {
@@ -223,11 +305,16 @@ static void BCSWatch(pid_t securityd) {
 }
 
 int main(int argc, char **argv) {
-    (void)argc;
+    BCSEnsurePublicDir();
     BCSLog("start version=%s", BCS_VERSION);
     BCSLocateDylib(argv[0]);
     BCSLocateTools();
     BCSLog("located dylib=%s tools=%zu", gDylib[0] ? gDylib : "missing", gToolCount);
+
+    if (argc > 1 && strcmp(argv[1], "--probe") == 0) {
+        BCSProbe();
+        return 0;
+    }
 
     if (argc > 1 && strcmp(argv[1], "--once") == 0) {
         pid_t securityd = BCSFindSecurityd();
