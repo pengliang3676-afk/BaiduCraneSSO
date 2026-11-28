@@ -244,9 +244,9 @@ static void BDSignalOfficial(void) {
 }
 
 static void BDOpenOfficialScanner(void) {
-    NSURL *url = [NSURL URLWithString:@"baiduboxapp://scanner?action=open"];
+    NSURL *url = [NSURL URLWithString:@"baiduboxapp://"];
     [UIApplication.sharedApplication openURL:url options:@{} completionHandler:^(BOOL success) {
-        BDNote(success ? @"opened official scanner" : @"open official scanner failed");
+        BDNote(success ? @"opened official app" : @"open official app failed");
     }];
 }
 
@@ -428,54 +428,68 @@ static NSUInteger BDConsumedHash = 0;
 
 static int BDHandoffDone = 0;
 
+static id BDPassportLoginTarget(NSString **usedName) {
+    SEL sel = @selector(qrcodeLoginWithQRCodeText:successHandler:failureHandler:);
+    unsigned int count = 0;
+    Class *list = objc_copyClassList(&count);
+    id found = nil;
+    for (unsigned int i = 0; i < count && !found; i++) {
+        Class cls = list[i];
+        unsigned int methodCount = 0;
+        Method *methods = class_copyMethodList(cls, &methodCount);
+        BOOL owns = NO;
+        for (unsigned int j = 0; j < methodCount; j++) {
+            if (method_getName(methods[j]) == sel) {
+                owns = YES;
+                break;
+            }
+        }
+        free(methods);
+        if (!owns) {
+            continue;
+        }
+        NSString *name = NSStringFromClass(cls);
+        if (![name containsString:@"PASS"] && ![name containsString:@"SAPI"]) {
+            continue;
+        }
+        id obj = BDShared(cls);
+        if (!obj) {
+            continue;
+        }
+        found = obj;
+        if (usedName) {
+            *usedName = name;
+        }
+    }
+    free(list);
+    return found;
+}
+
 static BOOL BDSubmitQRText(NSString *text) {
-    if (BDLooksLikeCredential(text) || text.hash == BDConsumedHash) {
+    if (!BDLooksLikeLoginQR(text) || text.hash == BDConsumedHash) {
         if (BDLooksLikeCredential(text)) {
             BDNote(@"qr rejected");
         }
         return BDLooksLikeCredential(text);
     }
-    SEL passSel = @selector(handleQRCodeContentForPASS:rootVC:);
-    SEL textSel = @selector(qrcodeLoginWithQRCodeText:successHandler:failureHandler:);
-    SEL rawSel = @selector(handleQRCodeContent:delegate:);
     NSString *name = nil;
-    id target = BDSharedResponder(textSel, &name);
-    if (target) {
+    id target = BDPassportLoginTarget(&name);
+    if (!target) {
+        BDNote(@"official scan handler missing");
+        return NO;
+    }
+    @try {
         void (^ok)(void) = ^{};
         void (^bad)(void) = ^{};
-        ((void (*)(id, SEL, id, id, id))objc_msgSend)(target, textSel, text, ok, bad);
-        BDConsumedHash = text.hash;
-        BDHandoffDone = 1;
-        BDNote([NSString stringWithFormat:@"official scanned via %@ len=%lu", name, (unsigned long)text.length]);
-        return YES;
+        ((void (*)(id, SEL, id, id, id))objc_msgSend)(target, @selector(qrcodeLoginWithQRCodeText:successHandler:failureHandler:), text, ok, bad);
+    } @catch (NSException *exception) {
+        BDNote([NSString stringWithFormat:@"scan exception %@", exception.name]);
+        return NO;
     }
-    target = BDVisibleResponder(passSel);
-    if (!target) {
-        target = BDSharedResponder(passSel, &name);
-    }
-    if (target) {
-        UIViewController *root = BDRootVC();
-        if (root) {
-            ((void (*)(id, SEL, id, id))objc_msgSend)(target, passSel, text, root);
-            BDConsumedHash = text.hash;
-            BDHandoffDone = 1;
-            BDNote([NSString stringWithFormat:@"official scanned via pass len=%lu", (unsigned long)text.length]);
-            return YES;
-        }
-    }
-    target = BDVisibleResponder(rawSel);
-    if (!target) {
-        target = BDSharedResponder(rawSel, &name);
-    }
-    if (target) {
-        ((void (*)(id, SEL, id, id))objc_msgSend)(target, rawSel, text, nil);
-        BDConsumedHash = text.hash;
-        BDHandoffDone = 1;
-        BDNote([NSString stringWithFormat:@"official scanned via content len=%lu", (unsigned long)text.length]);
-        return YES;
-    }
-    BDNote(@"official scan handler missing");
-    return NO;
+    BDConsumedHash = text.hash;
+    BDHandoffDone = 1;
+    BDNote([NSString stringWithFormat:@"official scanned via %@ len=%lu", name, (unsigned long)text.length]);
+    return YES;
 }
 
 static void BDConsumeImage(UIImage *image, BOOL strict, void (^done)(BOOL used)) {
@@ -485,11 +499,12 @@ static void BDConsumeImage(UIImage *image, BOOL strict, void (^done)(BOOL used))
         done(NO);
         return;
     }
-    if (strict && !BDLooksLikeLoginQR(text)) {
-        BDNote([NSString stringWithFormat:@"album skipped len=%lu", (unsigned long)text.length]);
+    if (!BDLooksLikeLoginQR(text)) {
+        BDNote([NSString stringWithFormat:@"qr skipped len=%lu", (unsigned long)text.length]);
         done(NO);
         return;
     }
+    (void)strict;
     BOOL used = BDSubmitQRText(text);
     done(used);
 }
@@ -611,7 +626,7 @@ static void BDBoxPulse(void) {
         return;
     }
     BDBoxTries++;
-    if (BDBoxTries > 15) {
+    if (BDBoxTries > 2) {
         BDNote(@"official wait ended");
         BDBoxStop();
         return;
@@ -725,7 +740,7 @@ static void BDHookDelegateInstall(void) {
 }
 
 static void BDStartLite(void) {
-    BDNote(@"lite qr watch 2.6.3");
+    BDNote(@"lite qr watch 2.6.4");
     dispatch_async(dispatch_get_main_queue(), ^{
         BDLiteTick();
         NSTimer *timer = [NSTimer scheduledTimerWithTimeInterval:1.2 repeats:YES block:^(__unused NSTimer *t) {
@@ -736,12 +751,21 @@ static void BDStartLite(void) {
 }
 
 static void BDStartBox(void) {
-    BDNote(@"official qr watch 2.6.3");
+    BDNote(@"official qr watch 2.6.4");
     static int token = 0;
     notify_register_dispatch("com.codex.baiducranesso.qr", &token, dispatch_get_main_queue(), ^(__unused int ignored) {
         BDBoxArm();
     });
-    BDHookDelegateInstall();
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidFinishLaunchingNotification
+                                                          object:nil
+                                                           queue:NSOperationQueue.mainQueue
+                                                      usingBlock:^(__unused NSNotification *note) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                BDBoxArm();
+            });
+        }];
+    });
 }
 
 static char *BDExe(char *buf, uint32_t size) {
@@ -756,7 +780,7 @@ static void BDInit(void) {
     char exe[1024];
     BDExe(exe, sizeof(exe));
     if (strstr(exe, "securityd") || strstr(exe, "cranehelperd")) {
-        BDNote(@"2.6.3 keychain share off");
+        BDNote(@"2.6.4 keychain share off");
         return;
     }
     if (strstr(exe, "BaiduLite")) {
