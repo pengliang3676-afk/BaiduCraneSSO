@@ -1,6 +1,6 @@
 Package: com.codex.baiducranesso
 Name: BaiduCraneSSO
-Version: 2.6.1
+Version: 2.6.2
 Architecture: iphoneos-arm64
 Description: Hand the lite login QR to the official Baidu app once. Does not share the keychain or keep login tokens.
 Maintainer: BDS

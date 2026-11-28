@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="2.6.1"
+VERSION="2.6.2"
 DYLIB_NAME="AAABaiduCraneSSO"
 APP_INJECT="BDSAppInject_${VERSION}"
 DEB_NAME="BaiduCraneSSO_${VERSION}_rootless.deb"

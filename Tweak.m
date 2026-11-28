@@ -169,7 +169,24 @@ static void BDEachVC(void (^block)(UIViewController *item)) {
 
 static BOOL BDIsLoginQRController(UIViewController *vc) {
     NSString *name = NSStringFromClass(vc.class);
-    return [name containsString:@"QRCodeLogin"] || [name containsString:@"QrLogin"];
+    return [name containsString:@"QRCodeLogin"] || [name containsString:@"QrLogin"]
+        || [name containsString:@"Login"] || [name containsString:@"PASS"]
+        || [name containsString:@"Account"];
+}
+
+static BOOL BDViewHasLoginPrompt(UIView *view) {
+    __block BOOL found = NO;
+    BDWalkViews(view, ^(UIView *item) {
+        if (found || ![item isKindOfClass:[UILabel class]]) {
+            return;
+        }
+        NSString *text = ((UILabel *)item).text;
+        if ([text containsString:@"扫码登录"] || [text containsString:@"体验完整功能"]
+            || [text containsString:@"旧设备"] || [text containsString:@"百度APP"]) {
+            found = YES;
+        }
+    });
+    return found;
 }
 
 static UIImage *BDQRImageInController(UIViewController *vc) {
@@ -194,14 +211,16 @@ static UIImage *BDQRImageInController(UIViewController *vc) {
         return best;
     }
     UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:vc.view.bounds.size];
-    UIImage *shot = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
-        (void)context;
-        [vc.view drawViewHierarchyInRect:vc.view.bounds afterScreenUpdates:NO];
-    }];
-    if (BDDecodeQR(shot)) {
-        return shot;
+    for (NSNumber *update in @[@NO, @YES]) {
+        UIImage *shot = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+            (void)context;
+            [vc.view drawViewHierarchyInRect:vc.view.bounds afterScreenUpdates:update.boolValue];
+        }];
+        if (BDDecodeQR(shot)) {
+            return shot;
+        }
     }
-    return best;
+    return nil;
 }
 
 static UIBackgroundTaskIdentifier BDBgTask;
@@ -295,17 +314,35 @@ static void BDHandoffImage(UIImage *image) {
     }
 }
 
+static NSString *BDLastSurface;
+
 static void BDLiteTick(void) {
     __block UIViewController *qrVC = nil;
+    __block UIViewController *presented = nil;
     BDEachVC(^(UIViewController *item) {
-        if (!qrVC && BDIsLoginQRController(item) && item.view.window) {
+        if (!item.isViewLoaded || !item.view.window) {
+            return;
+        }
+        BOOL prompt = BDViewHasLoginPrompt(item.view);
+        if (!qrVC && (BDIsLoginQRController(item) || prompt)) {
             qrVC = item;
         }
+        if (item.presentingViewController && !item.presentedViewController) {
+            presented = item;
+        }
     });
+    if (!qrVC) {
+        qrVC = presented;
+    }
     if (!qrVC) {
         BDLiteState = 0;
         BDLiteHash = 0;
         return;
+    }
+    NSString *surface = NSStringFromClass(qrVC.class);
+    if (![surface isEqualToString:BDLastSurface]) {
+        BDLastSurface = [surface copy];
+        BDNote([NSString stringWithFormat:@"login surface %@", surface]);
     }
     if (BDLiteState != 0) {
         return;
@@ -648,7 +685,7 @@ static void BDHookDelegateInstall(void) {
 }
 
 static void BDStartLite(void) {
-    BDNote(@"lite qr watch 2.6.1");
+    BDNote(@"lite qr watch 2.6.2");
     dispatch_async(dispatch_get_main_queue(), ^{
         BDLiteTick();
         NSTimer *timer = [NSTimer scheduledTimerWithTimeInterval:0.6 repeats:YES block:^(__unused NSTimer *t) {
@@ -659,7 +696,7 @@ static void BDStartLite(void) {
 }
 
 static void BDStartBox(void) {
-    BDNote(@"official qr watch 2.6.1");
+    BDNote(@"official qr watch 2.6.2");
     static int token = 0;
     notify_register_dispatch("com.codex.baiducranesso.qr", &token, dispatch_get_main_queue(), ^(__unused int ignored) {
         BDArmAlbum();
@@ -693,7 +730,7 @@ static void BDInit(void) {
     char exe[1024];
     BDExe(exe, sizeof(exe));
     if (strstr(exe, "securityd") || strstr(exe, "cranehelperd")) {
-        BDNote(@"2.6.1 keychain share off");
+        BDNote(@"2.6.2 keychain share off");
         return;
     }
     if (strstr(exe, "BaiduLite")) {

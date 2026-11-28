@@ -150,7 +150,7 @@ save_crane() {
   crane_n=$((crane_n + 1))
 }
 
-log "postinst 2.6.1 start"
+log "postinst 2.6.2 start"
 
 for f in `dpkg -L com.codex.baiducranesso 2>/dev/null`; do
   case "$f" in
@@ -313,7 +313,7 @@ first_num() {
   }
 }
 
-log "postinst 2.6.1"
+log "postinst 2.6.2"
 LAUNCHCTL=""
 for c in /rootfs/usr/bin/launchctl /usr/bin/launchctl /var/jb/usr/bin/launchctl; do
   if [ -x "$c" ]; then
@@ -357,7 +357,7 @@ case "$spid" in
 esac
 
 log "resolved securityd=$spid cranehelperd=$hpid dylib=$inject_dylib root=$crane_root"
-log "2.6.1 skip keychain inject"
+log "2.6.2 skip keychain inject"
 log "done"
 if [ -f /var/jb/tmp/baiducranesso-postinst.txt ]; then
   /bin/cp -f /var/jb/tmp/baiducranesso-postinst.txt "$OUT/postinst-from-tmp.txt" 2>/dev/null || true
