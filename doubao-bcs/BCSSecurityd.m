@@ -14,7 +14,7 @@
 #import <string.h>
 #import <unistd.h>
 
-#define BCS_VERSION "2.6.4"
+#define BCS_VERSION "2.6.5"
 #define BCS_TARGET_GROUP CFSTR("B83JBVZ6M5.com.baidu.shareLoginAccount")
 
 static CFStringRef const kBCSSharedKeychain =
@@ -33,6 +33,10 @@ static int gBCSHookAPIAttempted = 0;
 static void *gBCSHookedImage = NULL;
 static int gBCSIgnoreHooked = 0;
 static int gBCSUpdateHooked = 0;
+static int gBCSDictionaryHooked = 0;
+static unsigned int gBCSIgnoreCalls = 0;
+static unsigned int gBCSUpdateCalls = 0;
+static unsigned int gBCSDictionaryCalls = 0;
 
 typedef void (*BCSMSHookFunction_t)(void *target, void *replacement, void **original);
 static BCSMSHookFunction_t gBCSMSHookFunction = NULL;
@@ -245,6 +249,8 @@ static int gBCSIgnoreEventLogged = 0;
 static int gBCSPreserveEventLogged = 0;
 
 static CFArrayRef BCSGetIgnoredGroups(void) {
+    gBCSIgnoreCalls++;
+    if (gBCSIgnoreCalls <= 12) BCSLog("crane-ignore-call=%u", gBCSIgnoreCalls);
     CFArrayRef original = gBCSOriginalIgnored ? gBCSOriginalIgnored() : NULL;
     CFMutableArrayRef result = NULL;
     if (original && CFGetTypeID(original) == CFArrayGetTypeID()) {
@@ -261,7 +267,10 @@ static CFArrayRef BCSGetIgnoredGroups(void) {
 }
 
 static CFStringRef BCSCreateUpdatedGroup(CFStringRef group, CFTypeRef context1, CFTypeRef context2) {
-    if (BCSStringEqual(group, BCS_TARGET_GROUP)) {
+    gBCSUpdateCalls++;
+    int isTarget = BCSStringEqual(group, BCS_TARGET_GROUP);
+    if (gBCSUpdateCalls <= 12) BCSLog("crane-update-call=%u target=%d", gBCSUpdateCalls, isTarget);
+    if (isTarget) {
         if (!gBCSPreserveEventLogged) {
             gBCSPreserveEventLogged = 1;
             BCSLog("crane-preserve-target");
@@ -271,6 +280,49 @@ static CFStringRef BCSCreateUpdatedGroup(CFStringRef group, CFTypeRef context1, 
     }
     if (gBCSOriginalUpdated) return gBCSOriginalUpdated(group, context1, context2);
     return group ? CFStringCreateCopy(kCFAllocatorDefault, group) : NULL;
+}
+
+typedef CFDictionaryRef (*BCSCraneDictionary_t)(CFDictionaryRef dictionary, CFStringRef containerID);
+static BCSCraneDictionary_t gBCSOriginalCraneDictionary = NULL;
+static int gBCSDictionaryEventLogged = 0;
+
+/* 0 = not the target, 1 = system target group, 2 = Crane-isolated target group. */
+static int BCSTargetGroupState(CFDictionaryRef dictionary) {
+    if (!dictionary || CFGetTypeID(dictionary) != CFDictionaryGetTypeID()) return 0;
+    CFTypeRef value = CFDictionaryGetValue(dictionary, kSecAttrAccessGroup);
+    if (!value || CFGetTypeID(value) != CFStringGetTypeID()) return 0;
+    if (BCSStringEqual(value, BCS_TARGET_GROUP)) return 1;
+    return CFStringHasPrefix((CFStringRef)value,
+        CFSTR("B83JBVZ6M5.com.baidu.shareLoginAccount.c_r_a_n_e.")) ? 2 : 0;
+}
+
+static CFDictionaryRef BCSCraneDictionaryForAppDictionary(CFDictionaryRef dictionary, CFStringRef containerID) {
+    gBCSDictionaryCalls++;
+    int before = BCSTargetGroupState(dictionary);
+    CFDictionaryRef result = gBCSOriginalCraneDictionary
+        ? gBCSOriginalCraneDictionary(dictionary, containerID)
+        : (dictionary ? CFDictionaryCreateCopy(kCFAllocatorDefault, dictionary) : NULL);
+    int after = BCSTargetGroupState(result);
+    int restored = 0;
+    if (after == 2) {
+        CFMutableDictionaryRef updated = CFDictionaryCreateMutableCopy(kCFAllocatorDefault, 0, result);
+        if (updated) {
+            CFDictionarySetValue(updated, kSecAttrAccessGroup, BCS_TARGET_GROUP);
+            CFRelease(result);
+            result = updated;
+            after = 1;
+            restored = 1;
+        }
+    }
+    if (gBCSDictionaryCalls <= 12) {
+        BCSLog("crane-dictionary-call=%u before=%d after=%d restored=%d",
+               gBCSDictionaryCalls, before, after, restored);
+    }
+    if ((before || after) && !gBCSDictionaryEventLogged) {
+        gBCSDictionaryEventLogged = 1;
+        BCSLog("crane-dictionary-target before=%d after=%d restored=%d", before, after, restored);
+    }
+    return result;
 }
 
 static void BCSHookCraneImage(const struct mach_header *header, const char *path) {
@@ -290,8 +342,10 @@ static void BCSHookCraneImage(const struct mach_header *header, const char *path
 
     void *ignore = BCSFindSymbolInImage(header, "getSecurityAccessGroupsToIgnore");
     void *update = BCSFindSymbolInImage(header, "createUpdatedAccessGroup");
+    void *dictionary = BCSFindSymbolInImage(header, "craneDictionaryForAppDictionary");
     if (!ignore) ignore = dlsym(RTLD_DEFAULT, "getSecurityAccessGroupsToIgnore");
     if (!update) update = dlsym(RTLD_DEFAULT, "createUpdatedAccessGroup");
+    if (!dictionary) dictionary = dlsym(RTLD_DEFAULT, "craneDictionaryForAppDictionary");
 
     if (ignore && !gBCSIgnoreHooked) {
         gBCSMSHookFunction(ignore, (void *)BCSGetIgnoredGroups, (void **)&gBCSOriginalIgnored);
@@ -301,9 +355,16 @@ static void BCSHookCraneImage(const struct mach_header *header, const char *path
         gBCSMSHookFunction(update, (void *)BCSCreateUpdatedGroup, (void **)&gBCSOriginalUpdated);
         gBCSUpdateHooked = 1;
     }
-    BCSLog("crane-hooks ignore=%s update=%s ignore-installed=%d update-installed=%d",
+    if (dictionary && !gBCSDictionaryHooked) {
+        gBCSMSHookFunction(dictionary, (void *)BCSCraneDictionaryForAppDictionary,
+                           (void **)&gBCSOriginalCraneDictionary);
+        gBCSDictionaryHooked = 1;
+    }
+    BCSLog("crane-hooks ignore=%s update=%s dictionary=%s installed=%d/%d/%d originals=%d/%d/%d",
            ignore ? "found" : "missing", update ? "found" : "missing",
-           gBCSIgnoreHooked, gBCSUpdateHooked);
+           dictionary ? "found" : "missing", gBCSIgnoreHooked, gBCSUpdateHooked,
+           gBCSDictionaryHooked, gBCSOriginalIgnored != NULL, gBCSOriginalUpdated != NULL,
+           gBCSOriginalCraneDictionary != NULL);
 }
 
 static void BCSImageAdded(const struct mach_header *header, intptr_t slide) {

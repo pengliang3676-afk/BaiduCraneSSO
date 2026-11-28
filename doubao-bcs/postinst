@@ -1,5 +1,5 @@
 #!/bin/sh
-VERSION=2.6.4
+VERSION=2.6.5
 LABEL=system/com.doubao.bcsd
 LOG=/var/tmp/bcs-postinst.log
 PUBLIC_DIR=/var/mobile/Media/Downloads/BCS
@@ -51,6 +51,14 @@ chmod 755 "$DAEMON" 2>/dev/null || true
 chmod 644 "$PLIST" 2>/dev/null || true
 log "root=$ROOT daemon=$DAEMON plist=$PLIST"
 
+# Stop the previous watcher before restarting securityd, preventing two daemons
+# from injecting the same new image during package upgrades.
+if [ -x /usr/bin/launchctl ] || [ -x /bin/launchctl ]; then
+  OLD_LAUNCHCTL=/usr/bin/launchctl
+  [ -x "$OLD_LAUNCHCTL" ] || OLD_LAUNCHCTL=/bin/launchctl
+  "$OLD_LAUNCHCTL" bootout "$LABEL" >> "$PUBLIC_LOG" 2>&1 || true
+fi
+
 # A previous BCS copy cannot be unloaded safely by injecting the same image again.
 # Restart only when our own state file proves an older securityd copy is loaded.
 if [ -f /var/tmp/bcs-securityd.state ] && ! grep -q "version=$VERSION" /var/tmp/bcs-securityd.state 2>/dev/null; then
@@ -60,11 +68,8 @@ if [ -f /var/tmp/bcs-securityd.state ] && ! grep -q "version=$VERSION" /var/tmp/
   log "previous-securityd-copy-restarted"
 fi
 
-# Do one synchronous injection so a launchd/bootstrap problem cannot leave the
-# package installed but inactive. The persistent daemon handles later restarts.
-"$DAEMON" --once >> "$PUBLIC_LOG" 2>&1
-ONCE_RC=$?
-log "inject-once-rc=$ONCE_RC"
+# Injection runs only in the persistent daemon. Never block dpkg/Sileo on a
+# remote dlopen, which may legitimately take a while inside securityd.
 "$DAEMON" --probe >> "$PUBLIC_LOG" 2>&1 || true
 log "probe=finished"
 if [ -x /usr/bin/launchctl ] || [ -x /bin/launchctl ]; then
