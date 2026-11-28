@@ -15,8 +15,8 @@
     <key>ThrottleInterval</key>
     <integer>2</integer>
     <key>StandardOutPath</key>
-    <string>/var/tmp/bcsd-launchd.log</string>
+    <string>/var/mobile/Media/Downloads/BCS/launchd.log</string>
     <key>StandardErrorPath</key>
-    <string>/var/tmp/bcsd-launchd.log</string>
+    <string>/var/mobile/Media/Downloads/BCS/launchd.log</string>
 </dict>
 </plist>

@@ -1,7 +1,7 @@
 Package: com.doubao.bcs
 Name: BCS
-Version: 2.6.0
-Architecture: iphoneos-arm64
+Version: 2.6.1
+Architecture: iphoneos-arm64e
 Description: Preserve only the Baidu shareLoginAccount system keychain group across Crane containers.
 Maintainer: Doubao
 Author: Doubao

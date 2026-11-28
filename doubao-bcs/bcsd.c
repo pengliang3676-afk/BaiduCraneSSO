@@ -14,7 +14,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define BCS_VERSION "2.6.0"
+#define BCS_VERSION "2.6.1"
 #define BCS_MAX_TOOLS 24
 
 extern char **environ;
@@ -48,6 +48,11 @@ static void BCSLog(const char *format, ...) {
         char stamp[32];
         strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", &local);
         fprintf(file, "%s pid=%d %s\n", stamp, getpid(), message);
+        fclose(file);
+    }
+    file = fopen("/var/mobile/Media/Downloads/BCS/bcsd.log", "a");
+    if (file) {
+        fprintf(file, "pid=%d %s\n", getpid(), message);
         fclose(file);
     }
 }
@@ -223,6 +228,14 @@ int main(int argc, char **argv) {
     BCSLocateDylib(argv[0]);
     BCSLocateTools();
     BCSLog("located dylib=%s tools=%zu", gDylib[0] ? gDylib : "missing", gToolCount);
+
+    if (argc > 1 && strcmp(argv[1], "--once") == 0) {
+        pid_t securityd = BCSFindSecurityd();
+        if (securityd > 1) BCSWatch(securityd);
+        int rc = securityd > 1 && gInjectedPID == securityd ? 0 : 1;
+        BCSLog("once-finished rc=%d target=%d", rc, securityd);
+        return rc;
+    }
 
     for (;;) {
         pid_t securityd = BCSFindSecurityd();

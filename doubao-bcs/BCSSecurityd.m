@@ -10,10 +10,11 @@
 #import <stdarg.h>
 #import <stdint.h>
 #import <stdio.h>
+#import <stdlib.h>
 #import <string.h>
 #import <unistd.h>
 
-#define BCS_VERSION "2.6.0"
+#define BCS_VERSION "2.6.1"
 #define BCS_TARGET_GROUP CFSTR("B83JBVZ6M5.com.baidu.shareLoginAccount")
 
 static CFStringRef const kBCSSharedKeychain =
@@ -331,6 +332,11 @@ static void BCSInstallEntitlementHooks(void) {
 }
 
 __attribute__((constructor)) static void BCSInitialize(void) {
+    const char *process = getprogname();
+    if (!process || strcmp(process, "securityd") != 0) {
+        os_log(OS_LOG_DEFAULT, "BCS skip=not-securityd process=%{public}s", process ? process : "unknown");
+        return;
+    }
     BCSLog("init %s securityd", BCS_VERSION);
     BCSInstallEntitlementHooks();
     _dyld_register_func_for_add_image(BCSImageAdded);

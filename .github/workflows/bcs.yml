@@ -30,8 +30,8 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: BCS2.6.0
+          name: BCS2.6.1
           path: |
-            doubao-bcs/dist/BCS2.6.0.deb
-            doubao-bcs/dist/BCS2.6.0.dylib
+            doubao-bcs/dist/BCS2.6.1.deb
+            doubao-bcs/dist/BCS2.6.1.dylib
             doubao-bcs/dist/SHA256SUMS.txt

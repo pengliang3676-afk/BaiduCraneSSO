@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="2.6.0"
+VERSION="2.6.1"
 SDK=$(xcrun --sdk iphoneos --show-sdk-path)
 COMMON=(-isysroot "$SDK" -miphoneos-version-min=15.0 -fblocks -Werror=return-type -Werror=implicit-function-declaration -O2)
 
