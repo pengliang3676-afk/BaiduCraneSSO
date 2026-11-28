@@ -323,15 +323,14 @@ static void BDLiteTick(void) {
         if (!item.isViewLoaded || !item.view.window) {
             return;
         }
-        BOOL prompt = BDViewHasLoginPrompt(item.view);
-        if (!qrVC && (BDIsLoginQRController(item) || prompt)) {
+        if (!qrVC && BDIsLoginQRController(item)) {
             qrVC = item;
         }
         if (item.presentingViewController && !item.presentedViewController) {
             presented = item;
         }
     });
-    if (!qrVC) {
+    if (!qrVC && presented && BDViewHasLoginPrompt(presented.view)) {
         qrVC = presented;
     }
     if (!qrVC) {
@@ -444,6 +443,7 @@ static BOOL BDSubmitQRText(NSString *text) {
         void (^bad)(void) = ^{};
         ((void (*)(id, SEL, id, id, id))objc_msgSend)(target, textSel, text, ok, bad);
         BDConsumedHash = text.hash;
+        BDHandoffDone = 1;
         BDNote([NSString stringWithFormat:@"official scanned via %@ len=%lu", name, (unsigned long)text.length]);
         return YES;
     }
@@ -456,6 +456,7 @@ static BOOL BDSubmitQRText(NSString *text) {
         if (root) {
             ((void (*)(id, SEL, id, id))objc_msgSend)(target, passSel, text, root);
             BDConsumedHash = text.hash;
+            BDHandoffDone = 1;
             BDNote([NSString stringWithFormat:@"official scanned via pass len=%lu", (unsigned long)text.length]);
             return YES;
         }
@@ -467,6 +468,7 @@ static BOOL BDSubmitQRText(NSString *text) {
     if (target) {
         ((void (*)(id, SEL, id, id))objc_msgSend)(target, rawSel, text, nil);
         BDConsumedHash = text.hash;
+        BDHandoffDone = 1;
         BDNote([NSString stringWithFormat:@"official scanned via content len=%lu", (unsigned long)text.length]);
         return YES;
     }
@@ -491,6 +493,7 @@ static void BDConsumeImage(UIImage *image, BOOL strict, void (^done)(BOOL used))
 }
 
 static int BDBoxBusy = 0;
+static int BDHandoffDone = 0;
 static CFAbsoluteTime BDAlbumUntil = 0;
 static NSUInteger BDSkippedAsset = 0;
 
@@ -590,14 +593,50 @@ static void BDConsumePending(void) {
     BDConsumeAlbum();
 }
 
+static NSTimer *BDBoxTimer = nil;
+static int BDBoxTries = 0;
+
+static void BDBoxStop(void) {
+    [BDBoxTimer invalidate];
+    BDBoxTimer = nil;
+    BDBoxTries = 0;
+    BDAlbumUntil = 0;
+}
+
+static void BDBoxPulse(void) {
+    if (BDHandoffDone) {
+        BDNote(@"official scan done");
+        BDBoxStop();
+        return;
+    }
+    BDBoxTries++;
+    if (BDBoxTries > 15) {
+        BDNote(@"official wait ended");
+        BDBoxStop();
+        return;
+    }
+    BDConsumePending();
+}
+
+static void BDBoxArm(void) {
+    BDHandoffDone = 0;
+    BDArmAlbum();
+    BDBoxTries = 0;
+    [BDBoxTimer invalidate];
+    BDNote(@"official scan armed");
+    BDBoxPulse();
+    BDBoxTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(__unused NSTimer *timer) {
+        BDBoxPulse();
+    }];
+}
+
 static void BDNoteScannerURL(NSURL *url) {
     NSString *text = url.absoluteString.lowercaseString;
     if (![url.scheme isEqualToString:@"baiduboxapp"] || ![text containsString:@"scanner"]) {
         return;
     }
-    BDArmAlbum();
     dispatch_async(dispatch_get_main_queue(), ^{
-        BDConsumePending();
+        BDBoxArm();
     });
 }
 
@@ -685,10 +724,10 @@ static void BDHookDelegateInstall(void) {
 }
 
 static void BDStartLite(void) {
-    BDNote(@"lite qr watch 2.6.2");
+    BDNote(@"lite qr watch 2.6.3");
     dispatch_async(dispatch_get_main_queue(), ^{
         BDLiteTick();
-        NSTimer *timer = [NSTimer scheduledTimerWithTimeInterval:0.6 repeats:YES block:^(__unused NSTimer *t) {
+        NSTimer *timer = [NSTimer scheduledTimerWithTimeInterval:1.2 repeats:YES block:^(__unused NSTimer *t) {
             BDLiteTick();
         }];
         (void)timer;
@@ -696,26 +735,12 @@ static void BDStartLite(void) {
 }
 
 static void BDStartBox(void) {
-    BDNote(@"official qr watch 2.6.2");
+    BDNote(@"official qr watch 2.6.3");
     static int token = 0;
     notify_register_dispatch("com.codex.baiducranesso.qr", &token, dispatch_get_main_queue(), ^(__unused int ignored) {
-        BDArmAlbum();
-        BDConsumePending();
+        BDBoxArm();
     });
     BDHookDelegateInstall();
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification
-                                                          object:nil
-                                                           queue:NSOperationQueue.mainQueue
-                                                      usingBlock:^(__unused NSNotification *note) {
-            BDConsumePending();
-        }];
-        NSTimer *timer = [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(__unused NSTimer *t) {
-            BDConsumePending();
-        }];
-        (void)timer;
-        BDConsumePending();
-    });
 }
 
 static char *BDExe(char *buf, uint32_t size) {
@@ -730,7 +755,7 @@ static void BDInit(void) {
     char exe[1024];
     BDExe(exe, sizeof(exe));
     if (strstr(exe, "securityd") || strstr(exe, "cranehelperd")) {
-        BDNote(@"2.6.2 keychain share off");
+        BDNote(@"2.6.3 keychain share off");
         return;
     }
     if (strstr(exe, "BaiduLite")) {
