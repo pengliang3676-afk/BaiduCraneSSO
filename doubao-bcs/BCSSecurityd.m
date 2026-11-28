@@ -14,7 +14,7 @@
 #import <string.h>
 #import <unistd.h>
 
-#define BCS_VERSION "2.6.3"
+#define BCS_VERSION "2.6.4"
 #define BCS_TARGET_GROUP CFSTR("B83JBVZ6M5.com.baidu.shareLoginAccount")
 
 static CFStringRef const kBCSSharedKeychain =
@@ -237,26 +237,40 @@ static void *BCSFindSymbolInImage(const struct mach_header *header, const char *
     return NULL;
 }
 
-typedef CFMutableArrayRef (*BCSGetIgnoredGroups_t)(void);
-typedef CFStringRef (*BCSCreateUpdatedGroup_t)(CFStringRef group);
+typedef CFArrayRef (*BCSGetIgnoredGroups_t)(void);
+typedef CFStringRef (*BCSCreateUpdatedGroup_t)(CFStringRef group, CFTypeRef context1, CFTypeRef context2);
 static BCSGetIgnoredGroups_t gBCSOriginalIgnored = NULL;
 static BCSCreateUpdatedGroup_t gBCSOriginalUpdated = NULL;
+static int gBCSIgnoreEventLogged = 0;
+static int gBCSPreserveEventLogged = 0;
 
-static CFMutableArrayRef BCSGetIgnoredGroups(void) {
-    CFMutableArrayRef result = gBCSOriginalIgnored ? gBCSOriginalIgnored() : NULL;
-    if (!result) {
+static CFArrayRef BCSGetIgnoredGroups(void) {
+    CFArrayRef original = gBCSOriginalIgnored ? gBCSOriginalIgnored() : NULL;
+    CFMutableArrayRef result = NULL;
+    if (original && CFGetTypeID(original) == CFArrayGetTypeID()) {
+        result = CFArrayCreateMutableCopy(kCFAllocatorDefault, 0, original);
+    } else {
         result = CFArrayCreateMutable(kCFAllocatorDefault, 0, &kCFTypeArrayCallBacks);
     }
     if (result) BCSAppendUnique(result, BCS_TARGET_GROUP);
+    if (!gBCSIgnoreEventLogged) {
+        gBCSIgnoreEventLogged = 1;
+        BCSLog("crane-ignore-target result=%d", result != NULL);
+    }
     return result;
 }
 
-static CFStringRef BCSCreateUpdatedGroup(CFStringRef group) {
+static CFStringRef BCSCreateUpdatedGroup(CFStringRef group, CFTypeRef context1, CFTypeRef context2) {
     if (BCSStringEqual(group, BCS_TARGET_GROUP)) {
+        if (!gBCSPreserveEventLogged) {
+            gBCSPreserveEventLogged = 1;
+            BCSLog("crane-preserve-target");
+        }
         /* The original function follows the Create Rule; preserve its +1 result. */
         return group ? CFStringCreateCopy(kCFAllocatorDefault, group) : NULL;
     }
-    return gBCSOriginalUpdated ? gBCSOriginalUpdated(group) : group;
+    if (gBCSOriginalUpdated) return gBCSOriginalUpdated(group, context1, context2);
+    return group ? CFStringCreateCopy(kCFAllocatorDefault, group) : NULL;
 }
 
 static void BCSHookCraneImage(const struct mach_header *header, const char *path) {

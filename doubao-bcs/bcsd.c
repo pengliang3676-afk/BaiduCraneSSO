@@ -1,4 +1,5 @@
 #include <errno.h>
+#include <fcntl.h>
 #include <glob.h>
 #include <limits.h>
 #include <os/log.h>
@@ -14,7 +15,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define BCS_VERSION "2.6.3"
+#define BCS_VERSION "2.6.4"
 #define BCS_MAX_TOOLS 24
 
 extern char **environ;
@@ -85,6 +86,10 @@ static void BCSAddToolPattern(const char *pattern) {
 static void BCSLocateTools(void) {
     gToolCount = 0;
     const char *fixed[] = {
+        "/var/jb/basebin/opainject",
+        "/var/jb/usr/bin/opainject",
+        "/basebin/opainject",
+        "/usr/bin/opainject",
         "/usr/libexec/libhooker/libsyringe",
         "/usr/bin/cynject",
         "/usr/bin/cynject.old",
@@ -99,6 +104,8 @@ static void BCSLocateTools(void) {
         "/var/jb/usr/libexec/cynject",
     };
     for (size_t index = 0; index < sizeof(fixed) / sizeof(fixed[0]); index++) BCSAddTool(fixed[index]);
+    BCSAddToolPattern("/var/containers/Bundle/Application/.jbroot-*/basebin/opainject");
+    BCSAddToolPattern("/var/containers/Bundle/Application/.jbroot-*/usr/bin/opainject");
     BCSAddToolPattern("/var/containers/Bundle/Application/.jbroot-*/usr/libexec/libhooker/libsyringe");
     BCSAddToolPattern("/var/containers/Bundle/Application/.jbroot-*/usr/bin/cynject");
     BCSAddToolPattern("/var/containers/Bundle/Application/.jbroot-*/usr/bin/cynject.old");
@@ -175,6 +182,8 @@ static void BCSProbeCopy(const char *source, const char *name, int index) {
 
 static void BCSProbeRoot(const char *root, int index) {
     const char *relative[] = {
+        "/basebin/opainject",
+        "/usr/bin/opainject",
         "/usr/local/libexec/cranehelperd",
         "/usr/lib/TweakInject/CraneSupport.dylib",
         "/Library/MobileSubstrate/DynamicLibraries/CraneSupport.dylib",
@@ -239,12 +248,33 @@ static pid_t BCSFindSecurityd(void) {
     return result;
 }
 
+static int BCSInjectedCopyRunning(pid_t pid) {
+    FILE *file = fopen("/var/tmp/bcs-securityd.state", "r");
+    if (!file) return 0;
+    int statePID = -1;
+    char version[32] = {0};
+    int fields = fscanf(file, "pid=%d version=%31s", &statePID, version);
+    fclose(file);
+    return fields == 2 && statePID == pid && strcmp(version, BCS_VERSION) == 0;
+}
+
 static int BCSRunInjector(const char *tool, pid_t pid) {
     char pidString[32];
     snprintf(pidString, sizeof(pidString), "%d", pid);
     char *arguments[] = {(char *)tool, pidString, gDylib, NULL};
+    const char *outputPath = "/var/mobile/Media/Downloads/BCS/injector.log";
+    posix_spawn_file_actions_t actions;
+    int actionsReady = posix_spawn_file_actions_init(&actions) == 0;
+    if (actionsReady && posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, outputPath,
+            O_WRONLY | O_CREAT | O_APPEND, 0644) != 0) {
+        posix_spawn_file_actions_destroy(&actions);
+        actionsReady = 0;
+    }
+    if (actionsReady) posix_spawn_file_actions_adddup2(&actions, STDOUT_FILENO, STDERR_FILENO);
     pid_t child = -1;
-    int rc = posix_spawn(&child, tool, NULL, NULL, arguments, environ);
+    int rc = posix_spawn(&child, tool, actionsReady ? &actions : NULL, NULL, arguments, environ);
+    if (actionsReady) posix_spawn_file_actions_destroy(&actions);
+    chown(outputPath, 501, 501);
     if (rc != 0) {
         BCSLog("inject-spawn-failed tool=%s rc=%d target=%d", tool, rc, pid);
         return rc;
@@ -296,6 +326,8 @@ static void BCSWatch(pid_t securityd) {
         BCSLog("inject-result target=securityd pid=%d tool=%s rc=%d attempt=%u dylib=%s",
                securityd, gTools[index], rc, gAttempts, gDylib);
         if (rc == 0) {
+            usleep(500000);
+            BCSLog("inject-verify pid=%d loaded=%d", securityd, BCSInjectedCopyRunning(securityd));
             gInjectedPID = securityd;
             gAttempts = 0;
             gLastAttempt = 0;

@@ -1,7 +1,7 @@
 #!/bin/sh
 LABEL=system/com.doubao.bcsd
 LOG=/var/tmp/bcs-postinst.log
-printf '%s postrm 2.6.3\n' "$(date '+%Y-%m-%d %H:%M:%S')" >> "$LOG" 2>/dev/null || true
+printf '%s postrm 2.6.4\n' "$(date '+%Y-%m-%d %H:%M:%S')" >> "$LOG" 2>/dev/null || true
 if [ -x /usr/bin/launchctl ] || [ -x /bin/launchctl ]; then
   LAUNCHCTL=/usr/bin/launchctl
   [ -x "$LAUNCHCTL" ] || LAUNCHCTL=/bin/launchctl
