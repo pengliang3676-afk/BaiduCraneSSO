@@ -648,7 +648,7 @@ static void BDHookDelegateInstall(void) {
 }
 
 static void BDStartLite(void) {
-    BDNote(@"lite qr watch 2.6.0");
+    BDNote(@"lite qr watch 2.6.1");
     dispatch_async(dispatch_get_main_queue(), ^{
         BDLiteTick();
         NSTimer *timer = [NSTimer scheduledTimerWithTimeInterval:0.6 repeats:YES block:^(__unused NSTimer *t) {
@@ -659,7 +659,7 @@ static void BDStartLite(void) {
 }
 
 static void BDStartBox(void) {
-    BDNote(@"official qr watch 2.6.0");
+    BDNote(@"official qr watch 2.6.1");
     static int token = 0;
     notify_register_dispatch("com.codex.baiducranesso.qr", &token, dispatch_get_main_queue(), ^(__unused int ignored) {
         BDArmAlbum();
@@ -693,7 +693,7 @@ static void BDInit(void) {
     char exe[1024];
     BDExe(exe, sizeof(exe));
     if (strstr(exe, "securityd") || strstr(exe, "cranehelperd")) {
-        BDNote(@"2.6.0 keychain share off");
+        BDNote(@"2.6.1 keychain share off");
         return;
     }
     if (strstr(exe, "BaiduLite")) {
