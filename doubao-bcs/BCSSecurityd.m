@@ -14,7 +14,7 @@
 #import <string.h>
 #import <unistd.h>
 
-#define BCS_VERSION "2.6.1"
+#define BCS_VERSION "2.6.2"
 #define BCS_TARGET_GROUP CFSTR("B83JBVZ6M5.com.baidu.shareLoginAccount")
 
 static CFStringRef const kBCSSharedKeychain =

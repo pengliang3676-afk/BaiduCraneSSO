@@ -12,6 +12,8 @@
     <true/>
     <key>KeepAlive</key>
     <true/>
+    <key>UserName</key>
+    <string>root</string>
     <key>ThrottleInterval</key>
     <integer>2</integer>
     <key>StandardOutPath</key>

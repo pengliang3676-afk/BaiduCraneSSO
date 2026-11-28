@@ -14,7 +14,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define BCS_VERSION "2.6.1"
+#define BCS_VERSION "2.6.2"
 #define BCS_MAX_TOOLS 24
 
 extern char **environ;

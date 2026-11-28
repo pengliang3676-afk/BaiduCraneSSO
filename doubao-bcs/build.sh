@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="2.6.1"
+VERSION="2.6.2"
 SDK=$(xcrun --sdk iphoneos --show-sdk-path)
 COMMON=(-isysroot "$SDK" -miphoneos-version-min=15.0 -fblocks -Werror=return-type -Werror=implicit-function-declaration -O2)
 
@@ -28,13 +28,14 @@ cp "dist/BCS${VERSION}.dylib" build/BCSSecurityd.dylib
 
 codesign --force --sign - --timestamp=none "dist/BCS${VERSION}.dylib"
 codesign --force --sign - --timestamp=none build/BCSSecurityd.dylib
-codesign --force --sign - --timestamp=none build/bcsd
+codesign --force --sign - --timestamp=none --entitlements bcsd.entitlements build/bcsd
 
 PKG="build/package"
 mkdir -p "$PKG/DEBIAN"
 mkdir -p "$PKG/var/jb/Library/MobileSubstrate/DynamicLibraries"
 mkdir -p "$PKG/var/jb/Library/LaunchDaemons"
 mkdir -p "$PKG/var/jb/usr/libexec"
+mkdir -p "$PKG/var/mobile/Media/Downloads/BCS"
 
 cp control "$PKG/DEBIAN/control"
 cp postinst "$PKG/DEBIAN/postinst"
@@ -45,6 +46,8 @@ cp build/bcsd "$PKG/var/jb/usr/libexec/bcsd"
 cp com.doubao.bcsd.plist "$PKG/var/jb/Library/LaunchDaemons/com.doubao.bcsd.plist"
 chmod 755 "$PKG/var/jb/usr/libexec/bcsd"
 chmod 644 "$PKG/var/jb/Library/LaunchDaemons/com.doubao.bcsd.plist"
+: > "$PKG/var/mobile/Media/Downloads/BCS/.keep"
+chmod 644 "$PKG/var/mobile/Media/Downloads/BCS/.keep"
 
 mkdir -p build/deb
 printf '2.0\n' > build/deb/debian-binary
@@ -54,6 +57,7 @@ COPYFILE_DISABLE=1 tar -C "$PKG" --exclude='./DEBIAN' -czf build/deb/data.tar.gz
 
 codesign --verify --strict "dist/BCS${VERSION}.dylib"
 codesign --verify --strict build/bcsd
+codesign -d --entitlements :- build/bcsd
 lipo -info "dist/BCS${VERSION}.dylib"
 lipo -info build/bcsd
 otool -L "dist/BCS${VERSION}.dylib"
