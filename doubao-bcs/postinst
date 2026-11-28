@@ -1,0 +1,50 @@
+#!/bin/sh
+LOG=/var/tmp/bcs-postinst.log
+LABEL=system/com.doubao.bcsd
+
+printf '%s postinst 2.6.0\n' "$(date '+%Y-%m-%d %H:%M:%S')" >> "$LOG" 2>/dev/null || true
+
+ROOT=""
+if command -v jbroot >/dev/null 2>&1; then
+  ROOT="$(jbroot / 2>/dev/null)"
+fi
+if [ ! -x "$ROOT/usr/libexec/bcsd" ]; then
+  for candidate in \
+    /var/jb \
+    /var/containers/Bundle/Application/.jbroot-*
+  do
+    if [ -x "$candidate/usr/libexec/bcsd" ]; then
+      ROOT="$candidate"
+      break
+    fi
+  done
+fi
+if [ -z "$ROOT" ] || [ ! -x "$ROOT/usr/libexec/bcsd" ]; then
+  printf '%s error=bcsd-not-found\n' "$(date '+%Y-%m-%d %H:%M:%S')" >> "$LOG" 2>/dev/null || true
+  exit 0
+fi
+
+# launchd resolves /var/jb on a normal rootless jailbreak. On RootHide, replace
+# ProgramArguments with the randomized jbroot selected by the installed files.
+PLIST="$ROOT/Library/LaunchDaemons/com.doubao.bcsd.plist"
+DAEMON="$ROOT/usr/libexec/bcsd"
+if [ "$ROOT" != "/var/jb" ] && [ -f "$PLIST" ]; then
+  /usr/bin/sed -i '' "s#/var/jb/usr/libexec/bcsd#$DAEMON#g" "$PLIST" 2>/dev/null || \
+  /usr/bin/sed -i "s#/var/jb/usr/libexec/bcsd#$DAEMON#g" "$PLIST" 2>/dev/null || true
+fi
+chmod 755 "$DAEMON" 2>/dev/null || true
+chmod 644 "$PLIST" 2>/dev/null || true
+printf '%s root=%s daemon=%s plist=%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$ROOT" "$DAEMON" "$PLIST" >> "$LOG" 2>/dev/null || true
+
+if [ -x /usr/bin/launchctl ] || [ -x /bin/launchctl ]; then
+  LAUNCHCTL=/usr/bin/launchctl
+  [ -x "$LAUNCHCTL" ] || LAUNCHCTL=/bin/launchctl
+  "$LAUNCHCTL" bootout "$LABEL" >/dev/null 2>&1 || true
+  "$LAUNCHCTL" bootstrap system "$PLIST" >> "$LOG" 2>&1 || \
+    "$LAUNCHCTL" load -w "$PLIST" >> "$LOG" 2>&1 || true
+  "$LAUNCHCTL" kickstart -k "$LABEL" >> "$LOG" 2>&1 || true
+  printf '%s launchctl=start-requested\n' "$(date '+%Y-%m-%d %H:%M:%S')" >> "$LOG" 2>/dev/null || true
+else
+  printf '%s error=launchctl-missing\n' "$(date '+%Y-%m-%d %H:%M:%S')" >> "$LOG" 2>/dev/null || true
+fi
+exit 0

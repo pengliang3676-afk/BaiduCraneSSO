@@ -1,0 +1,237 @@
+#include <errno.h>
+#include <glob.h>
+#include <libproc.h>
+#include <limits.h>
+#include <os/log.h>
+#include <spawn.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+#define BCS_VERSION "2.6.0"
+#define BCS_MAX_TOOLS 24
+
+extern char **environ;
+
+static char gDylib[PATH_MAX];
+static char gTools[BCS_MAX_TOOLS][PATH_MAX];
+static size_t gToolCount;
+static pid_t gInjectedPID;
+static pid_t gObservedPID;
+static unsigned int gAttempts;
+static time_t gLastAttempt;
+static time_t gLastMissingToolLog;
+
+static void BCSLog(const char *format, ...) {
+    char message[1024];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(message, sizeof(message), format, args);
+    va_end(args);
+    os_log(OS_LOG_DEFAULT, "BCS %{public}s", message);
+
+    FILE *file = fopen("/var/tmp/bcsd.log", "a");
+    if (file) {
+        time_t now = time(NULL);
+        struct tm local;
+        localtime_r(&now, &local);
+        char stamp[32];
+        strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", &local);
+        fprintf(file, "%s pid=%d %s\n", stamp, getpid(), message);
+        fclose(file);
+    }
+}
+
+static int BCSExecutable(const char *path) {
+    return path && access(path, X_OK) == 0;
+}
+
+static int BCSReadable(const char *path) {
+    return path && access(path, R_OK) == 0;
+}
+
+static void BCSAddTool(const char *path) {
+    if (!BCSExecutable(path) || gToolCount >= BCS_MAX_TOOLS) return;
+    for (size_t index = 0; index < gToolCount; index++) {
+        if (strcmp(gTools[index], path) == 0) return;
+    }
+    snprintf(gTools[gToolCount++], PATH_MAX, "%s", path);
+}
+
+static void BCSAddToolPattern(const char *pattern) {
+    glob_t matches;
+    memset(&matches, 0, sizeof(matches));
+    if (glob(pattern, 0, NULL, &matches) == 0) {
+        for (size_t index = 0; index < matches.gl_pathc; index++) BCSAddTool(matches.gl_pathv[index]);
+    }
+    globfree(&matches);
+}
+
+static void BCSLocateTools(void) {
+    gToolCount = 0;
+    const char *fixed[] = {
+        "/usr/libexec/libhooker/libsyringe",
+        "/usr/bin/cynject",
+        "/usr/bin/cynject.old",
+        "/usr/libexec/cynject",
+        "/var/jb/usr/libexec/libhooker/libsyringe",
+        "/var/jb/usr/bin/cynject",
+        "/var/jb/usr/bin/cynject.old",
+        "/var/jb/usr/libexec/cynject",
+    };
+    for (size_t index = 0; index < sizeof(fixed) / sizeof(fixed[0]); index++) BCSAddTool(fixed[index]);
+    BCSAddToolPattern("/var/containers/Bundle/Application/.jbroot-*/usr/libexec/libhooker/libsyringe");
+    BCSAddToolPattern("/var/containers/Bundle/Application/.jbroot-*/usr/bin/cynject");
+    BCSAddToolPattern("/var/containers/Bundle/Application/.jbroot-*/usr/bin/cynject.old");
+    BCSAddToolPattern("/var/containers/Bundle/Application/.jbroot-*/usr/libexec/cynject");
+}
+
+static int BCSCopyExisting(char *destination, size_t size, const char *path) {
+    if (!BCSReadable(path)) return 0;
+    snprintf(destination, size, "%s", path);
+    return 1;
+}
+
+static void BCSLocateDylib(const char *argv0) {
+    gDylib[0] = '\0';
+    char executable[PATH_MAX];
+    if (realpath(argv0, executable)) {
+        char *suffix = strstr(executable, "/usr/libexec/bcsd");
+        if (suffix) {
+            *suffix = '\0';
+            snprintf(gDylib, sizeof(gDylib), "%s/Library/MobileSubstrate/DynamicLibraries/BCSSecurityd.dylib", executable);
+            if (!BCSReadable(gDylib)) gDylib[0] = '\0';
+        }
+    }
+
+    if (!gDylib[0]) {
+        BCSCopyExisting(gDylib, sizeof(gDylib), "/var/jb/Library/MobileSubstrate/DynamicLibraries/BCSSecurityd.dylib");
+    }
+    if (!gDylib[0]) {
+        glob_t matches;
+        memset(&matches, 0, sizeof(matches));
+        const char *pattern = "/var/containers/Bundle/Application/.jbroot-*/Library/MobileSubstrate/DynamicLibraries/BCSSecurityd.dylib";
+        if (glob(pattern, 0, NULL, &matches) == 0 && matches.gl_pathc > 0) {
+            BCSCopyExisting(gDylib, sizeof(gDylib), matches.gl_pathv[0]);
+        }
+        globfree(&matches);
+    }
+}
+
+static pid_t BCSFindSecurityd(void) {
+    int count = proc_listallpids(NULL, 0);
+    if (count <= 0) return -1;
+    int capacity = count + 64;
+    pid_t *pids = calloc((size_t)capacity, sizeof(pid_t));
+    if (!pids) return -1;
+    count = proc_listallpids(pids, capacity * (int)sizeof(pid_t));
+    pid_t result = -1;
+    for (int index = 0; index < count; index++) {
+        pid_t pid = pids[index];
+        if (pid <= 1) continue;
+        char path[PROC_PIDPATHINFO_MAXSIZE];
+        if (proc_pidpath(pid, path, sizeof(path)) <= 0) continue;
+        const char *name = strrchr(path, '/');
+        name = name ? name + 1 : path;
+        if (strcmp(name, "securityd") == 0) {
+            result = pid;
+            break;
+        }
+    }
+    free(pids);
+    return result;
+}
+
+static int BCSRunInjector(const char *tool, pid_t pid) {
+    char pidString[32];
+    snprintf(pidString, sizeof(pidString), "%d", pid);
+    char *arguments[] = {(char *)tool, pidString, gDylib, NULL};
+    pid_t child = -1;
+    int rc = posix_spawn(&child, tool, NULL, NULL, arguments, environ);
+    if (rc != 0) {
+        BCSLog("inject-spawn-failed tool=%s rc=%d target=%d", tool, rc, pid);
+        return rc;
+    }
+    int status = 0;
+    while (waitpid(child, &status, 0) < 0 && errno == EINTR) {}
+    if (WIFEXITED(status)) return WEXITSTATUS(status);
+    if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
+    return -1;
+}
+
+static void BCSWatch(pid_t securityd) {
+    if (securityd <= 1) return;
+    if (securityd != gObservedPID) {
+        BCSLog("securityd-detected pid=%d previous=%d injected=%d", securityd, gObservedPID, gInjectedPID);
+        gObservedPID = securityd;
+        gAttempts = 0;
+        gLastAttempt = 0;
+    }
+
+    time_t now = time(NULL);
+    if (securityd == gInjectedPID) return;
+    if (gLastAttempt && now - gLastAttempt < (gAttempts < 3 ? 3 : 60)) return;
+    if (!gDylib[0]) {
+        BCSLocateDylib("/var/jb/usr/libexec/bcsd");
+        if (!gDylib[0]) {
+            if (now - gLastMissingToolLog > 30) {
+                BCSLog("inject-wait=dylib-missing");
+                gLastMissingToolLog = now;
+            }
+            return;
+        }
+    }
+
+    BCSLocateTools();
+    if (!gToolCount) {
+        if (now - gLastMissingToolLog > 30) {
+            BCSLog("inject-wait=tool-missing");
+            gLastMissingToolLog = now;
+        }
+        gLastAttempt = now;
+        return;
+    }
+
+    gLastAttempt = now;
+    gAttempts++;
+    for (size_t index = 0; index < gToolCount; index++) {
+        int rc = BCSRunInjector(gTools[index], securityd);
+        BCSLog("inject-result target=securityd pid=%d tool=%s rc=%d attempt=%u dylib=%s",
+               securityd, gTools[index], rc, gAttempts, gDylib);
+        if (rc == 0) {
+            gInjectedPID = securityd;
+            gAttempts = 0;
+            gLastAttempt = 0;
+            return;
+        }
+    }
+}
+
+int main(int argc, char **argv) {
+    (void)argc;
+    BCSLog("start version=%s", BCS_VERSION);
+    BCSLocateDylib(argv[0]);
+    BCSLocateTools();
+    BCSLog("located dylib=%s tools=%zu", gDylib[0] ? gDylib : "missing", gToolCount);
+
+    for (;;) {
+        pid_t securityd = BCSFindSecurityd();
+        if (securityd > 1) {
+            BCSWatch(securityd);
+        } else if (gInjectedPID > 1) {
+            BCSLog("securityd-not-running previous=%d", gInjectedPID);
+            gInjectedPID = -1;
+            gObservedPID = -1;
+            gAttempts = 0;
+            gLastAttempt = 0;
+        }
+        usleep(1000000);
+    }
+}

@@ -1,0 +1,37 @@
+name: Build BCS
+
+on:
+  push:
+    branches: ["doubao-bcs"]
+    paths:
+      - "doubao-bcs/**"
+      - ".github/workflows/bcs.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build BCS
+        run: bash build.sh
+        working-directory: doubao-bcs
+
+      - name: Inspect package scripts
+        run: |
+          mkdir -p build/check
+          tar -xzf build/deb/control.tar.gz -C build/check
+          stat -f '%Sp %N' build/check/postinst build/check/postrm
+          plutil -lint build/package/var/jb/Library/LaunchDaemons/com.doubao.bcsd.plist
+        working-directory: doubao-bcs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BCS2.6.0
+          path: |
+            doubao-bcs/dist/BCS2.6.0.deb
+            doubao-bcs/dist/BCS2.6.0.dylib
+            doubao-bcs/dist/SHA256SUMS.txt
