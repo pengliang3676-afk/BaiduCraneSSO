@@ -597,7 +597,7 @@ static void BDHookLiteDelete(void) {
 }
 
 static void BDHookApp(const char *exe) {
-    BDDiag([NSString stringWithFormat:@"app init 2.5.6 exe=%s", exe]);
+    BDDiag([NSString stringWithFormat:@"app init 2.5.7 exe=%s", exe]);
     if (strstr(exe, "BaiduLite")) {
         BDAppKind = 2;
         BDHookLiteDelete();
@@ -740,7 +740,7 @@ static void BDHook(void) {
             BDLogMsg(@"MSHookFunction missing");
             return;
         }
-        BDLogMsg(@"init 2.5.6 securityd");
+        BDLogMsg(@"init 2.5.7 securityd");
         BDHookC("SecTaskCopyValueForEntitlement", (void *)hook_SecTaskCopyValueForEntitlement, (void **)&orig_SecTaskCopyValueForEntitlement);
         BDHookC("SecTaskCopyValuesForEntitlements", (void *)hook_SecTaskCopyValuesForEntitlements, (void **)&orig_SecTaskCopyValuesForEntitlements);
         _dyld_register_func_for_add_image(BDAddImage);
@@ -751,7 +751,7 @@ static void BDHook(void) {
         return;
     }
     if (strstr(exe, "cranehelperd")) {
-        BDLogMsg(@"cranehelperd init 2.5.6");
+        BDLogMsg(@"cranehelperd init 2.5.7");
         BDStartSecuritydWatch();
         return;
     }

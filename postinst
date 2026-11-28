@@ -5,9 +5,15 @@ HELPER="AAABaiduCraneSSOHelper"
 SRC=""
 
 LOGBIN=""
+OUT=/var/mobile/Media/Downloads/BaiduCraneInject
+crane_n=0
 
 log() {
   echo "$1"
+  mkdir -p "$OUT" 2>/dev/null || true
+  if [ -d "$OUT" ]; then
+    echo "$1" >> "$OUT/postinst.txt" 2>/dev/null || true
+  fi
   for lp in \
     /var/mobile/baiducranesso-postinst.log \
     /var/jb/tmp/baiducranesso-postinst.log \
@@ -127,6 +133,18 @@ copy_to() {
   fi
 }
 
+save_crane() {
+  srcf="$1"
+  [ -f "$srcf" ] || return 0
+  dest="$OUT/CraneSupport-$crane_n.dylib"
+  cp -f "$srcf" "$dest" 2>/dev/null || true
+  sz=`wc -c < "$dest" 2>/dev/null | tr -d ' '`
+  log "saved-crane=$srcf bytes=$sz"
+  crane_n=$((crane_n + 1))
+}
+
+log "postinst 2.5.7 start"
+
 for f in `dpkg -L com.codex.baiducranesso 2>/dev/null`; do
   case "$f" in
     */AAABaiduCraneSSO.dylib)
@@ -164,10 +182,12 @@ for crane in \
   /var/jb/usr/lib/TweakInject/CraneSupport.dylib \
   /Library/MobileSubstrate/DynamicLibraries/CraneSupport.dylib \
   /var/jb/Library/MobileSubstrate/DynamicLibraries/CraneSupport.dylib \
-  /var/containers/Bundle/Application/.jbroot-*/usr/lib/TweakInject/CraneSupport.dylib
+  /var/containers/Bundle/Application/.jbroot-*/usr/lib/TweakInject/CraneSupport.dylib \
+  /var/containers/Bundle/Application/.jbroot-*/Library/MobileSubstrate/DynamicLibraries/CraneSupport.dylib
 do
   if [ -f "$crane" ]; then
     log "found $crane"
+    save_crane "$crane"
     copy_to "`dirname "$crane"`"
   fi
 done
@@ -207,6 +227,8 @@ for jbrootdir in /var/containers/Bundle/Application/.jbroot-*; do
   log "seen-root=$jbrootdir"
   copy_to "$jbrootdir/usr/lib/TweakInject"
   copy_to "$jbrootdir/Library/MobileSubstrate/DynamicLibraries"
+  save_crane "$jbrootdir/usr/lib/TweakInject/CraneSupport.dylib"
+  save_crane "$jbrootdir/Library/MobileSubstrate/DynamicLibraries/CraneSupport.dylib"
   if [ -e "$jbrootdir/usr/local/libexec/cranehelperd" ] || [ -f "$jbrootdir/usr/lib/TweakInject/CraneSupport.dylib" ] || [ -f "$jbrootdir/usr/lib/TweakInject/CraneSB.dylib" ] || [ -f "$jbrootdir/Library/MobileSubstrate/DynamicLibraries/CraneSupport.dylib" ]; then
     crane_root="$jbrootdir"
     log "crane-root=$jbrootdir"
@@ -274,7 +296,7 @@ first_num() {
   }
 }
 
-log "postinst 2.5.6"
+log "postinst 2.5.7"
 if [ -x /usr/bin/launchctl ]; then
   log "launchctl-bin=yes"
 else
