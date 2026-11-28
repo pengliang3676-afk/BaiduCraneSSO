@@ -1,6 +1,5 @@
 #include <errno.h>
 #include <glob.h>
-#include <libproc.h>
 #include <limits.h>
 #include <os/log.h>
 #include <spawn.h>
@@ -19,6 +18,10 @@
 #define BCS_MAX_TOOLS 24
 
 extern char **environ;
+extern int proc_listallpids(void *buffer, int bufferSize);
+extern int proc_pidpath(int pid, void *buffer, uint32_t bufferSize);
+
+#define PROC_PIDPATHINFO_MAXSIZE 4096
 
 static char gDylib[PATH_MAX];
 static char gTools[BCS_MAX_TOOLS][PATH_MAX];
