@@ -19,7 +19,7 @@ log() {
     fi
   done
   if [ -z "$LOGBIN" ]; then
-    for bin in /var/jb/usr/bin/baiducranesso-log /usr/bin/baiducranesso-log; do
+    for bin in /var/jb/usr/bin/baiducranesso-log /usr/bin/baiducranesso-log /var/containers/Bundle/Application/.jbroot-*/usr/bin/baiducranesso-log; do
       if [ -x "$bin" ]; then
         LOGBIN="$bin"
         break
@@ -201,10 +201,16 @@ stage_trollfools() {
 stage_trollfools /var/mobile/Media/Downloads/BaiduCraneInject
 stage_trollfools /var/mobile/Documents/BaiduCraneInject
 
+crane_root=""
 for jbrootdir in /var/containers/Bundle/Application/.jbroot-*; do
   [ -d "$jbrootdir" ] || continue
-  log "jbroot=$jbrootdir"
+  log "seen-root=$jbrootdir"
   copy_to "$jbrootdir/usr/lib/TweakInject"
+  copy_to "$jbrootdir/Library/MobileSubstrate/DynamicLibraries"
+  if [ -e "$jbrootdir/usr/local/libexec/cranehelperd" ] || [ -f "$jbrootdir/usr/lib/TweakInject/CraneSupport.dylib" ] || [ -f "$jbrootdir/usr/lib/TweakInject/CraneSB.dylib" ] || [ -f "$jbrootdir/Library/MobileSubstrate/DynamicLibraries/CraneSupport.dylib" ]; then
+    crane_root="$jbrootdir"
+    log "crane-root=$jbrootdir"
+  fi
 done
 
 killall securityd 2>/dev/null || true
@@ -255,26 +261,42 @@ if [ -z "$inject_dylib" ] && [ -f "/Library/MobileSubstrate/DynamicLibraries/$SE
   inject_dylib="/Library/MobileSubstrate/DynamicLibraries/$SECNAME.dylib"
 fi
 
-log "postinst 2.5.5"
-log "tools launchctl=$(command -v launchctl 2>/dev/null || true) ps=$(command -v ps 2>/dev/null || true) pidof=$(command -v pidof 2>/dev/null || true)"
-
-hprint=`launchctl print system/com.opa334.cranehelperd 2>/dev/null | grep 'pid =' | head -1 || true`
-log "cranehelperd-print=$hprint"
-hpid=`echo "$hprint" | sed 's/.*pid = *//' | sed 's/[^0-9].*//' || true`
-
-sprint=`launchctl print system/com.apple.securityd 2>/dev/null | grep 'pid =' | head -1 || true`
-log "securityd-print=$sprint"
-spid=`echo "$sprint" | sed 's/.*pid = *//' | sed 's/[^0-9].*//' || true`
-
-if [ -z "$hpid" ]; then
-  hps=`ps -ax -o pid=,command= 2>/dev/null | grep 'cranehelperd' | grep -v grep | head -1 || true`
-  log "cranehelperd-ps=$hps"
-  hpid=`echo "$hps" | sed 's/^ *//' | sed 's/ .*//' || true`
+if [ -n "$crane_root" ] && [ -f "$crane_root/Library/MobileSubstrate/DynamicLibraries/$SECNAME.dylib" ]; then
+  inject_dylib="$crane_root/Library/MobileSubstrate/DynamicLibraries/$SECNAME.dylib"
+elif [ -n "$crane_root" ] && [ -f "$crane_root/usr/lib/TweakInject/$SECNAME.dylib" ]; then
+  inject_dylib="$crane_root/usr/lib/TweakInject/$SECNAME.dylib"
 fi
+
+first_num() {
+  echo "$1" | sed 's/[^0-9]/ /g' | {
+    read a rest
+    echo "$a"
+  }
+}
+
+log "postinst 2.5.6"
+if [ -x /usr/bin/launchctl ]; then
+  log "launchctl-bin=yes"
+else
+  log "launchctl-bin=no"
+fi
+
+hprint=`/usr/bin/launchctl print system/com.opa334.cranehelperd 2>&1 | grep pid | head -1 || true`
+log "crane-print=$hprint"
+hlist=`/usr/bin/launchctl list 2>/dev/null | grep cranehelperd | head -1 || true`
+log "crane-list=$hlist"
+hpid=`first_num "$hprint"`
+if [ -z "$hpid" ]; then
+  hpid=`first_num "$hlist"`
+fi
+
+sprint=`/usr/bin/launchctl print system/com.apple.securityd 2>&1 | grep pid | head -1 || true`
+log "securityd-print=$sprint"
+slist=`/usr/bin/launchctl list 2>/dev/null | grep 'com.apple.securityd' | head -1 || true`
+log "securityd-list=$slist"
+spid=`first_num "$sprint"`
 if [ -z "$spid" ]; then
-  sps=`ps -ax -o pid=,command= 2>/dev/null | grep 'libexec/securityd' | grep -v grep | head -1 || true`
-  log "securityd-ps=$sps"
-  spid=`echo "$sps" | sed 's/^ *//' | sed 's/ .*//' || true`
+  spid=`first_num "$slist"`
 fi
 
 case "$hpid" in
@@ -284,8 +306,8 @@ case "$spid" in
   *[!0-9]*) spid="" ;;
 esac
 
-log "resolved securityd=$spid cranehelperd=$hpid dylib=$inject_dylib"
-inject_one "$spid" "$inject_dylib" securityd
+log "resolved securityd=$spid cranehelperd=$hpid dylib=$inject_dylib root=$crane_root"
 inject_one "$hpid" "$inject_dylib" cranehelperd
+inject_one "$spid" "$inject_dylib" securityd
 log "done"
 exit 0
