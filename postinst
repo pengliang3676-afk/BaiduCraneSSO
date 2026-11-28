@@ -72,11 +72,9 @@ write_plist() {
 		<array>
 			<string>BaiduBoxApp</string>
 			<string>BaiduLiteApp</string>
-			<string>netdisk_iPhone</string>
 		</array>
 		<key>Bundles</key>
 		<array>
-			<string>com.baidu.netdisk</string>
 			<string>com.baidu.BaiduMobile</string>
 			<string>com.baidu.BaiduMobileInfo</string>
 		</array>
@@ -152,7 +150,7 @@ save_crane() {
   crane_n=$((crane_n + 1))
 }
 
-log "postinst 2.5.9 start"
+log "postinst 2.6.0 start"
 
 for f in `dpkg -L com.codex.baiducranesso 2>/dev/null`; do
   case "$f" in
@@ -249,8 +247,11 @@ for jbrootdir in /rootfs/var/containers/Bundle/Application/.jbroot-* /var/contai
   fi
 done
 
+rm -f /var/mobile/Media/Downloads/BaiduCraneInject/pending-qr.png \
+      /var/tmp/baiducranesso-pending-qr.png \
+      /var/jb/tmp/baiducranesso-pending-qr.png 2>/dev/null || true
 killall securityd 2>/dev/null || true
-killall netdisk_iPhone 2>/dev/null || true
+killall cranehelperd 2>/dev/null || true
 killall BaiduBoxApp 2>/dev/null || true
 killall BaiduLiteApp 2>/dev/null || true
 sleep 1 2>/dev/null || true
@@ -312,7 +313,7 @@ first_num() {
   }
 }
 
-log "postinst 2.5.9"
+log "postinst 2.6.0"
 LAUNCHCTL=""
 for c in /rootfs/usr/bin/launchctl /usr/bin/launchctl /var/jb/usr/bin/launchctl; do
   if [ -x "$c" ]; then
@@ -356,8 +357,7 @@ case "$spid" in
 esac
 
 log "resolved securityd=$spid cranehelperd=$hpid dylib=$inject_dylib root=$crane_root"
-inject_one "$hpid" "$inject_dylib" cranehelperd
-inject_one "$spid" "$inject_dylib" securityd
+log "2.6.0 skip keychain inject"
 log "done"
 if [ -f /var/jb/tmp/baiducranesso-postinst.txt ]; then
   /bin/cp -f /var/jb/tmp/baiducranesso-postinst.txt "$OUT/postinst-from-tmp.txt" 2>/dev/null || true

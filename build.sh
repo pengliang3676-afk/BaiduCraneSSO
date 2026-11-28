@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="2.5.9"
+VERSION="2.6.0"
 DYLIB_NAME="AAABaiduCraneSSO"
 APP_INJECT="BDSAppInject_${VERSION}"
 DEB_NAME="BaiduCraneSSO_${VERSION}_rootless.deb"
@@ -11,16 +11,17 @@ SDK=$(xcrun --sdk iphoneos --show-sdk-path)
 COMMON=(-isysroot "$SDK" -miphoneos-version-min=15.0 -fblocks -Werror=return-type -Werror=implicit-function-declaration -O2)
 OBJC=(-fobjc-arc)
 FRAMEWORKS=(-framework Foundation -framework Security)
+UIKIT=(-weak_framework UIKit -weak_framework CoreImage -weak_framework Photos)
 
 mkdir -p build dist
 
 echo "==> Compiling arm64..."
-xcrun --sdk iphoneos clang -arch arm64 "${COMMON[@]}" "${OBJC[@]}" "${FRAMEWORKS[@]}" \
+xcrun --sdk iphoneos clang -arch arm64 "${COMMON[@]}" "${OBJC[@]}" "${FRAMEWORKS[@]}" "${UIKIT[@]}" \
   -dynamiclib -install_name /var/jb/Library/MobileSubstrate/DynamicLibraries/${DYLIB_NAME}.dylib \
   Tweak.m -o "build/${DYLIB_NAME}_arm64.dylib"
 
 echo "==> Compiling arm64e..."
-xcrun --sdk iphoneos clang -arch arm64e "${COMMON[@]}" "${OBJC[@]}" "${FRAMEWORKS[@]}" \
+xcrun --sdk iphoneos clang -arch arm64e "${COMMON[@]}" "${OBJC[@]}" "${FRAMEWORKS[@]}" "${UIKIT[@]}" \
   -dynamiclib -install_name /var/jb/Library/MobileSubstrate/DynamicLibraries/${DYLIB_NAME}.dylib \
   Tweak.m -o "build/${DYLIB_NAME}_arm64e.dylib"
 
@@ -31,12 +32,12 @@ lipo -create "build/${DYLIB_NAME}_arm64.dylib" "build/${DYLIB_NAME}_arm64e.dylib
 echo "==> Compiling TrollFools app dylib arm64..."
 xcrun --sdk iphoneos clang -arch arm64 "${COMMON[@]}" "${OBJC[@]}" "${FRAMEWORKS[@]}" \
   -dynamiclib -install_name @executable_path/${APP_INJECT}.dylib \
-  AppInject.m fishhook.c -o "build/${APP_INJECT}_arm64.dylib"
+  AppInject.m -o "build/${APP_INJECT}_arm64.dylib"
 
 echo "==> Compiling TrollFools app dylib arm64e..."
 xcrun --sdk iphoneos clang -arch arm64e "${COMMON[@]}" "${OBJC[@]}" "${FRAMEWORKS[@]}" \
   -dynamiclib -install_name @executable_path/${APP_INJECT}.dylib \
-  AppInject.m fishhook.c -o "build/${APP_INJECT}_arm64e.dylib"
+  AppInject.m -o "build/${APP_INJECT}_arm64e.dylib"
 
 echo "==> Lipo app dylib..."
 lipo -create "build/${APP_INJECT}_arm64.dylib" "build/${APP_INJECT}_arm64e.dylib" \
