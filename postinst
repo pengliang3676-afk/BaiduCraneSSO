@@ -7,12 +7,21 @@ SRC=""
 LOGBIN=""
 OUT=/var/mobile/Media/Downloads/BaiduCraneInject
 crane_n=0
+note=""
+DD=""
+if [ -x /bin/dd ]; then
+  DD=/bin/dd
+elif [ -x /usr/bin/dd ]; then
+  DD=/usr/bin/dd
+fi
 
 log() {
   echo "$1"
+  note="$note$1
+"
   mkdir -p "$OUT" 2>/dev/null || true
-  if [ -d "$OUT" ]; then
-    echo "$1" >> "$OUT/postinst.txt" 2>/dev/null || true
+  if [ -n "$DD" ] && [ -d "$OUT" ]; then
+    printf '%s' "$note" | "$DD" of="$OUT/postinst.txt" bs=1 conv=notrunc 2>/dev/null || true
   fi
   for lp in \
     /var/mobile/baiducranesso-postinst.log \
@@ -143,7 +152,7 @@ save_crane() {
   crane_n=$((crane_n + 1))
 }
 
-log "postinst 2.5.7 start"
+log "postinst 2.5.8 start"
 
 for f in `dpkg -L com.codex.baiducranesso 2>/dev/null`; do
   case "$f" in
@@ -296,7 +305,7 @@ first_num() {
   }
 }
 
-log "postinst 2.5.7"
+log "postinst 2.5.8"
 if [ -x /usr/bin/launchctl ]; then
   log "launchctl-bin=yes"
 else
@@ -332,4 +341,10 @@ log "resolved securityd=$spid cranehelperd=$hpid dylib=$inject_dylib root=$crane
 inject_one "$hpid" "$inject_dylib" cranehelperd
 inject_one "$spid" "$inject_dylib" securityd
 log "done"
+if [ -f /var/jb/tmp/baiducranesso-postinst.txt ]; then
+  /bin/cp -f /var/jb/tmp/baiducranesso-postinst.txt "$OUT/postinst-from-tmp.txt" 2>/dev/null || true
+fi
+if [ -f /tmp/baiducranesso-postinst.txt ]; then
+  /bin/cp -f /tmp/baiducranesso-postinst.txt "$OUT/postinst-from-vartmp.txt" 2>/dev/null || true
+fi
 exit 0

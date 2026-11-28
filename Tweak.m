@@ -14,6 +14,7 @@
 #import <spawn.h>
 #import <sys/wait.h>
 #import <unistd.h>
+#import <sys/stat.h>
 
 extern int proc_listallpids(void *buffer, int buffersize);
 extern int proc_pidpath(int pid, void *buffer, uint32_t buffersize);
@@ -28,20 +29,22 @@ static void BDLogMsg(NSString *msg) {
     }
     os_log(BDLog, "%{public}@", msg);
     NSLog(@"[BaiduCraneSSO] %@", msg);
+    mkdir("/var/mobile/Media/Downloads/BaiduCraneInject", 0755);
     const char *paths[] = {
+        "/var/mobile/Media/Downloads/BaiduCraneInject/runtime.txt",
         "/var/jb/tmp/baiducranesso.log",
         "/tmp/baiducranesso.log",
         "/var/tmp/baiducranesso.log",
         NULL
     };
+    NSString *line = [NSString stringWithFormat:@"%@\n", msg];
     for (int i = 0; paths[i]; i++) {
         FILE *fp = fopen(paths[i], "a");
-        if (fp) {
-            NSString *line = [NSString stringWithFormat:@"%@\n", msg];
-            fputs(line.UTF8String, fp);
-            fclose(fp);
-            break;
+        if (!fp) {
+            continue;
         }
+        fputs(line.UTF8String, fp);
+        fclose(fp);
     }
 }
 
@@ -150,7 +153,7 @@ static CFTypeRef hook_getSecurityAccessGroupsToIgnore(void) {
     return gIgnoreList;
 }
 
-static CFStringRef (*orig_createUpdatedAccessGroup)(CFStringRef group, CFStringRef container);
+static CFStringRef (*orig_createUpdatedAccessGroup)(CFTypeRef group, CFTypeRef other, CFTypeRef container);
 
 static BOOL BDIsOfficialShareGroup(CFTypeRef group) {
     if (!group || CFGetTypeID(group) != CFStringGetTypeID()) {
@@ -159,13 +162,17 @@ static BOOL BDIsOfficialShareGroup(CFTypeRef group) {
     return [(__bridge NSString *)group containsString:kShareGroup];
 }
 
-static CFStringRef hook_createUpdatedAccessGroup(CFStringRef group, CFStringRef container) {
-    if (BDIsOfficialShareGroup(group)) {
+static CFStringRef hook_createUpdatedAccessGroup(CFTypeRef group, CFTypeRef other, CFTypeRef container) {
+    if (BDIsOfficialShareGroup(group) || BDIsOfficialShareGroup(other) || BDIsOfficialShareGroup(container)) {
         CFStringRef canon = (__bridge CFStringRef)kShareGroup;
         CFRetain(canon);
+        BDLogMsg(@"share group left unsuffixed");
         return canon;
     }
-    return orig_createUpdatedAccessGroup(group, container);
+    if (!orig_createUpdatedAccessGroup) {
+        return group ? (CFStringRef)CFRetain(group) : NULL;
+    }
+    return orig_createUpdatedAccessGroup(group, other, container);
 }
 
 static BOOL BDArrayHasShare(CFArrayRef array) {
@@ -597,7 +604,7 @@ static void BDHookLiteDelete(void) {
 }
 
 static void BDHookApp(const char *exe) {
-    BDDiag([NSString stringWithFormat:@"app init 2.5.7 exe=%s", exe]);
+    BDDiag([NSString stringWithFormat:@"app init 2.5.8 exe=%s", exe]);
     if (strstr(exe, "BaiduLite")) {
         BDAppKind = 2;
         BDHookLiteDelete();
@@ -740,7 +747,7 @@ static void BDHook(void) {
             BDLogMsg(@"MSHookFunction missing");
             return;
         }
-        BDLogMsg(@"init 2.5.7 securityd");
+        BDLogMsg(@"init 2.5.8 securityd");
         BDHookC("SecTaskCopyValueForEntitlement", (void *)hook_SecTaskCopyValueForEntitlement, (void **)&orig_SecTaskCopyValueForEntitlement);
         BDHookC("SecTaskCopyValuesForEntitlements", (void *)hook_SecTaskCopyValuesForEntitlements, (void **)&orig_SecTaskCopyValuesForEntitlements);
         _dyld_register_func_for_add_image(BDAddImage);
@@ -751,7 +758,7 @@ static void BDHook(void) {
         return;
     }
     if (strstr(exe, "cranehelperd")) {
-        BDLogMsg(@"cranehelperd init 2.5.7");
+        BDLogMsg(@"cranehelperd init 2.5.8");
         BDStartSecuritydWatch();
         return;
     }
