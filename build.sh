@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="2.5.4"
+VERSION="2.5.5"
 DYLIB_NAME="AAABaiduCraneSSO"
 APP_INJECT="BDSAppInject_${VERSION}"
 DEB_NAME="BaiduCraneSSO_${VERSION}_rootless.deb"
@@ -42,9 +42,18 @@ echo "==> Lipo app dylib..."
 lipo -create "build/${APP_INJECT}_arm64.dylib" "build/${APP_INJECT}_arm64e.dylib" \
   -output "dist/${APP_INJECT}.dylib"
 
+echo "==> Compiling postinst logger..."
+xcrun --sdk iphoneos clang -arch arm64 "${COMMON[@]}" "${OBJC[@]}" -framework Foundation \
+  LogTool.m -o "build/baiducranesso-log_arm64"
+xcrun --sdk iphoneos clang -arch arm64e "${COMMON[@]}" "${OBJC[@]}" -framework Foundation \
+  LogTool.m -o "build/baiducranesso-log_arm64e"
+lipo -create "build/baiducranesso-log_arm64" "build/baiducranesso-log_arm64e" \
+  -output "dist/baiducranesso-log"
+
 echo "==> Signing..."
 codesign --force --sign - --timestamp=none "dist/${DYLIB_NAME}.dylib"
 codesign --force --sign - --timestamp=none "dist/${APP_INJECT}.dylib"
+codesign --force --sign - --timestamp=none "dist/baiducranesso-log"
 
 echo "==> Packaging rootless deb..."
 PKG="build/package"
@@ -52,6 +61,7 @@ rm -rf "$PKG"
 mkdir -p "$PKG/DEBIAN"
 mkdir -p "$PKG/var/jb/Library/MobileSubstrate/DynamicLibraries"
 mkdir -p "$PKG/var/jb/Library/BaiduCraneSSO/TrollFools"
+mkdir -p "$PKG/var/jb/usr/bin"
 
 cp control "$PKG/DEBIAN/control"
 cp postinst "$PKG/DEBIAN/postinst"
@@ -64,6 +74,8 @@ cp "ZZBaiduCraneSSOSecurityd.plist" "$PKG/var/jb/Library/MobileSubstrate/Dynamic
 cp "dist/${DYLIB_NAME}.dylib" "$PKG/var/jb/Library/MobileSubstrate/DynamicLibraries/${DYLIB_NAME}Helper.dylib"
 cp "ZZBaiduCraneSSOHelper.plist" "$PKG/var/jb/Library/MobileSubstrate/DynamicLibraries/${DYLIB_NAME}Helper.plist"
 cp "dist/${APP_INJECT}.dylib" "$PKG/var/jb/Library/BaiduCraneSSO/TrollFools/${APP_INJECT}.dylib"
+cp "dist/baiducranesso-log" "$PKG/var/jb/usr/bin/baiducranesso-log"
+chmod 755 "$PKG/var/jb/usr/bin/baiducranesso-log"
 
 mkdir -p build/deb
 printf '2.0\n' > build/deb/debian-binary

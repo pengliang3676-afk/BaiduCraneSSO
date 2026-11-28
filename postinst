@@ -4,6 +4,8 @@ SECNAME="AAABaiduCraneSSOSecurityd"
 HELPER="AAABaiduCraneSSOHelper"
 SRC=""
 
+LOGBIN=""
+
 log() {
   echo "$1"
   for lp in \
@@ -16,6 +18,17 @@ log() {
       echo "$1" >> "$lp" 2>/dev/null || true
     fi
   done
+  if [ -z "$LOGBIN" ]; then
+    for bin in /var/jb/usr/bin/baiducranesso-log /usr/bin/baiducranesso-log; do
+      if [ -x "$bin" ]; then
+        LOGBIN="$bin"
+        break
+      fi
+    done
+  fi
+  if [ -n "$LOGBIN" ]; then
+    "$LOGBIN" "$1" >/dev/null 2>&1 || true
+  fi
 }
 
 is_real_dylib() {
@@ -242,7 +255,7 @@ if [ -z "$inject_dylib" ] && [ -f "/Library/MobileSubstrate/DynamicLibraries/$SE
   inject_dylib="/Library/MobileSubstrate/DynamicLibraries/$SECNAME.dylib"
 fi
 
-log "postinst 2.5.4"
+log "postinst 2.5.5"
 log "tools launchctl=$(command -v launchctl 2>/dev/null || true) ps=$(command -v ps 2>/dev/null || true) pidof=$(command -v pidof 2>/dev/null || true)"
 
 hprint=`launchctl print system/com.opa334.cranehelperd 2>/dev/null | grep 'pid =' | head -1 || true`

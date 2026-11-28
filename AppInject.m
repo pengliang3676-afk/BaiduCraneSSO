@@ -64,7 +64,7 @@ static void BDImage(const struct mach_header *mh, intptr_t slide) {
 __attribute__((constructor))
 static void BDAppInjectInit(void) {
     if (!BDIsLite()) {
-        BDLog(@"init 2.5.4 passthrough");
+        BDLog(@"init 2.5.5 passthrough");
         return;
     }
     BDTryHook();
@@ -76,7 +76,7 @@ static void BDAppInjectInit(void) {
                     {"SecItemDelete", (void *)hook_SecItemDelete, (void **)&orig_SecItemDelete},
                 };
                 rebind_symbols(binds, sizeof(binds) / sizeof(binds[0]));
-                BDLog(@"init 2.5.4 lite fishhook");
+                BDLog(@"init 2.5.5 lite fishhook");
             }
         });
     }

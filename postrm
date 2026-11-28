@@ -12,7 +12,9 @@ do
         "$dest/${NAME}Securityd.dylib" "$dest/${NAME}Securityd.plist" \
         "$dest/${NAME}Helper.dylib" "$dest/${NAME}Helper.plist" 2>/dev/null || true
 done
-rm -f /var/mobile/baiducranesso-postinst.log \
+rm -f /var/jb/usr/bin/baiducranesso-log /usr/bin/baiducranesso-log \
+      /var/containers/Bundle/Application/.jbroot-*/usr/bin/baiducranesso-log \
+      /var/mobile/baiducranesso-postinst.log \
       /var/jb/tmp/baiducranesso-postinst.log \
       /tmp/baiducranesso-postinst.log 2>/dev/null || true
 rm -rf /var/mobile/Media/Downloads/BaiduCraneInject \
